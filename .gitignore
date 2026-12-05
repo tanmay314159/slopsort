@@ -1,0 +1,15 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Secrets and sessions
+.env
+*session*
+
+# Data: downloaded reels and the local database
+downloads/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
