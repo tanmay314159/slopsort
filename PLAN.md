@@ -38,7 +38,9 @@ Every reel records which tier resolved it, so thresholds can be tuned after 20�
 | `pipeline.py` | runs transcribe → tier 1 → frames + OCR → tier 2 → tier 3 → unsorted | `classification.json` with `history` |
 | `classify.py` | one LLM call: `{type, confidence, fields, missing}` via JSON schema | `classification.json` |
 | `rules.py` | required fields per type, "thin text" check; decides accept / escalate | — |
-| `db.py` + `worker.py` | SQLite items + jobs (pending/processing/done/failed), worker loop | `slopsort.db` |
+| `db.py` + `worker.py` | SQLite reels / jobs / items; worker runs one reel at a time | `slopsort.db` |
+| `hosted.py` | Groq requests: waits out 429s, raises `RateLimited` so the worker requeues | — |
+| `slopsort.py` | CLI: `add <url>…` / `add -f file`, `list`, `show <shortcode>`, `retry`, `work [--once]` | — |
 | `bot.py` | Telegram long-polling bot: receive links, reply with summary card, reclassify buttons | — |
 | `handlers/` | recipe, event, place, itinerary, watchlist, meme | rows + enrichments |
 
@@ -56,7 +58,7 @@ Every reel records which tier resolved it, so thresholds can be tuned after 20�
 | 1 | `transcribe.py` with GPU / Groq fallback | done (GPU and CPU fallback tested; Groq path untested, needs key) |
 | 2 | `classify.py` (judge + rules), tier 1 on the 2 test reels | working via Groq; Ollama not installed yet |
 | 3 | `frames.py` + `ocr.py` + `pipeline.py`, tiers 2–3 | done (tested on 2 reels + stubbed escalation paths) |
-| 4 | SQLite queue + worker running the cascade | |
+| 4 | SQLite queue + worker running the cascade | done (`db.py`, `worker.py`, `slopsort.py` CLI) |
 | 5 | Telegram bot | |
 | 6 | Handlers: recipe + event, then places/itinerary, meme last | |
 | 7 | Local web UI (map, calendar, recipes), later a PWA share target over Tailscale | |
@@ -89,6 +91,15 @@ Keys live in `.env` (git-ignored), loaded by `config.py`.
   limiter over-counts images. One 2×2 collage per request stays well inside it (~800 tokens).
 - On the Chukauni reel, tier 3 read potatoes, green chilli and onion from the frames: better than the noisy transcript.
 - OCR picks up background text too (map labels); harmless for the judge so far.
+
+### Queue behaviour
+
+- Duplicate links (same shortcode, any URL variant) are not queued twice.
+- `WORKER_DELAY` (default 20 s) between reels, for Instagram and Groq during bulk runs.
+- Rate limited: Groq waits inside the call first (up to 90 s, 2 retries), then the job is postponed without
+  using an attempt.
+- Other errors: retry after 1, 5, then 30 min; `failed` after 3 attempts; `slopsort.py retry` requeues.
+- Jobs left `processing` by a crashed worker are requeued on the next start.
 
 ## Test set
 

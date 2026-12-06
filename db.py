@@ -1,0 +1,198 @@
+"""SQLite storage: reels, the job queue, and sorted items.
+
+One file (slopsort.db). Jobs move pending -> processing -> done / failed. A job claimed by a
+worker that crashed is put back to pending when the next worker starts.
+"""
+import json
+import os
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+DB_PATH = Path(os.getenv("SLOPSORT_DB", Path(__file__).resolve().parent / "slopsort.db"))
+MAX_ATTEMPTS = int(os.getenv("JOB_MAX_ATTEMPTS", "3"))
+BACKOFF_MINUTES = [1, 5, 30]  # wait before retry 1, 2, 3
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS reels (
+    id          INTEGER PRIMARY KEY,
+    shortcode   TEXT NOT NULL UNIQUE,
+    url         TEXT NOT NULL,
+    owner       TEXT,
+    caption     TEXT,
+    folder      TEXT,
+    source      TEXT,              -- cli, telegram, ...
+    added_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS jobs (
+    id          INTEGER PRIMARY KEY,
+    reel_id     INTEGER NOT NULL REFERENCES reels(id),
+    status      TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'processing', 'done', 'failed')),
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    run_after   TEXT NOT NULL,      -- not picked up before this time (backoff, rate limits)
+    error       TEXT,
+    created_at  TEXT NOT NULL,
+    started_at  TEXT,
+    finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS jobs_ready ON jobs (status, run_after);
+
+CREATE TABLE IF NOT EXISTS items (
+    id          INTEGER PRIMARY KEY,
+    reel_id     INTEGER NOT NULL UNIQUE REFERENCES reels(id),
+    type        TEXT NOT NULL,
+    status      TEXT NOT NULL,      -- sorted / unsorted
+    summary     TEXT,
+    confidence  REAL,
+    fields      TEXT,               -- JSON
+    tier        INTEGER,
+    backend     TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+"""
+
+
+def now(offset_seconds=0):
+    return (datetime.now(timezone.utc) + timedelta(seconds=offset_seconds)).isoformat(timespec="seconds")
+
+
+def connect(path=DB_PATH):
+    conn = sqlite3.connect(path, timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.executescript(SCHEMA)
+    return conn
+
+
+def enqueue(conn, url, shortcode, source="cli"):
+    """Add a reel and a pending job. Returns (reel_id, job_id, created). Duplicates are not re-added."""
+    with conn:
+        row = conn.execute("SELECT id FROM reels WHERE shortcode = ?", (shortcode,)).fetchone()
+        if row:
+            job = conn.execute(
+                "SELECT id FROM jobs WHERE reel_id = ? ORDER BY id DESC LIMIT 1", (row["id"],)
+            ).fetchone()
+            return row["id"], job["id"] if job else None, False
+        reel_id = conn.execute(
+            "INSERT INTO reels (shortcode, url, source, added_at) VALUES (?, ?, ?, ?)",
+            (shortcode, url, source, now()),
+        ).lastrowid
+        job_id = conn.execute(
+            "INSERT INTO jobs (reel_id, run_after, created_at) VALUES (?, ?, ?)",
+            (reel_id, now(), now()),
+        ).lastrowid
+        return reel_id, job_id, True
+
+
+def claim(conn):
+    """Atomically take the oldest ready job. Returns a row with job and reel columns, or None."""
+    with conn:
+        row = conn.execute(
+            """
+            UPDATE jobs SET status = 'processing', attempts = attempts + 1, started_at = ?
+            WHERE id = (
+                SELECT id FROM jobs WHERE status = 'pending' AND run_after <= ?
+                ORDER BY run_after, id LIMIT 1
+            )
+            RETURNING id
+            """,
+            (now(), now()),
+        ).fetchone()
+    if not row:
+        return None
+    return conn.execute(
+        """SELECT j.id AS job_id, j.attempts, r.id AS reel_id, r.shortcode, r.url
+           FROM jobs j JOIN reels r ON r.id = j.reel_id WHERE j.id = ?""",
+        (row["id"],),
+    ).fetchone()
+
+
+def finish(conn, job_id):
+    with conn:
+        conn.execute(
+            "UPDATE jobs SET status = 'done', error = NULL, finished_at = ? WHERE id = ?", (now(), job_id)
+        )
+
+
+def fail(conn, job_id, error):
+    """Retry later with backoff, or mark failed after MAX_ATTEMPTS."""
+    with conn:
+        attempts = conn.execute("SELECT attempts FROM jobs WHERE id = ?", (job_id,)).fetchone()["attempts"]
+        if attempts >= MAX_ATTEMPTS:
+            conn.execute(
+                "UPDATE jobs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?",
+                (error, now(), job_id),
+            )
+            return "failed"
+        wait = BACKOFF_MINUTES[min(attempts, len(BACKOFF_MINUTES)) - 1] * 60
+        conn.execute(
+            "UPDATE jobs SET status = 'pending', error = ?, run_after = ? WHERE id = ?",
+            (error, now(wait), job_id),
+        )
+        return f"retry in {wait // 60} min"
+
+
+def postpone(conn, job_id, seconds, reason):
+    """Put a job back without using up an attempt (rate limits are not the reel's fault)."""
+    with conn:
+        conn.execute(
+            "UPDATE jobs SET status = 'pending', attempts = attempts - 1, error = ?, run_after = ? WHERE id = ?",
+            (reason, now(seconds), job_id),
+        )
+
+
+def retry(conn, job_id=None):
+    """Requeue one failed job, or all failed jobs. Returns how many."""
+    with conn:
+        sql = "UPDATE jobs SET status = 'pending', attempts = 0, run_after = ?, error = NULL WHERE status = 'failed'"
+        args = [now()]
+        if job_id is not None:
+            sql += " AND id = ?"
+            args.append(job_id)
+        return conn.execute(sql, args).rowcount
+
+
+def recover_stale(conn):
+    """Jobs left 'processing' by a worker that died go back to pending."""
+    with conn:
+        return conn.execute(
+            "UPDATE jobs SET status = 'pending', attempts = MAX(attempts - 1, 0), run_after = ? "
+            "WHERE status = 'processing'",
+            (now(),),
+        ).rowcount
+
+
+def update_reel(conn, reel_id, **cols):
+    if not cols:
+        return
+    sets = ", ".join(f"{k} = ?" for k in cols)
+    with conn:
+        conn.execute(f"UPDATE reels SET {sets} WHERE id = ?", (*cols.values(), reel_id))
+
+
+def save_item(conn, reel_id, result):
+    """Store the pipeline's final classification for a reel (insert or replace)."""
+    with conn:
+        conn.execute(
+            """
+            INSERT INTO items (reel_id, type, status, summary, confidence, fields, tier, backend, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (reel_id) DO UPDATE SET
+                type = excluded.type, status = excluded.status, summary = excluded.summary,
+                confidence = excluded.confidence, fields = excluded.fields, tier = excluded.tier,
+                backend = excluded.backend, updated_at = excluded.updated_at
+            """,
+            (
+                reel_id, result.get("type"), result.get("status"), result.get("summary"),
+                result.get("confidence"), json.dumps(result.get("fields") or {}, ensure_ascii=False),
+                result.get("tier"), result.get("backend"), now(), now(),
+            ),
+        )
+
+
+def counts(conn):
+    return {r["status"]: r["n"] for r in conn.execute("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status")}

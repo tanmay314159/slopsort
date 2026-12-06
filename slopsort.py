@@ -1,0 +1,92 @@
+"""slopsort command line.
+
+  python slopsort.py add <url> [<url> ...]   queue reels (duplicates are skipped)
+  python slopsort.py add -f links.txt         queue every Instagram link in a file
+  python slopsort.py list [status]            jobs, newest first (pending/processing/done/failed)
+  python slopsort.py show <shortcode>         the sorted item for a reel
+  python slopsort.py retry [job_id]           requeue failed jobs
+  python slopsort.py work [--once]            run the worker (--once: stop when the queue is empty)
+"""
+import json
+import re
+import sys
+
+import db
+from fetch_reel import URL_PATTERN, get_shortcode
+
+
+def cmd_add(conn, args):
+    urls = []
+    if args[:1] == ["-f"]:
+        text = open(args[1]).read()
+        urls = [m.group(0) for m in re.finditer(r"https?://(?:www\.)?instagram\.com/\S+", text)]
+    else:
+        urls = args
+    added = 0
+    for url in urls:
+        if not URL_PATTERN.search(url):
+            print(f"skip (not a reel/post link): {url}")
+            continue
+        shortcode = get_shortcode(url)
+        _, job_id, created = db.enqueue(conn, url, shortcode)
+        added += created
+        print(f"{'queued' if created else 'already queued'}: {shortcode} (job {job_id})")
+    print(f"{added} new, queue: {db.counts(conn)}")
+
+
+def cmd_list(conn, args):
+    sql = """SELECT j.id, j.status, j.attempts, j.run_after, j.error, r.shortcode, i.type, i.status AS item_status, i.summary
+             FROM jobs j JOIN reels r ON r.id = j.reel_id LEFT JOIN items i ON i.reel_id = r.id"""
+    params = []
+    if args:
+        sql += " WHERE j.status = ?"
+        params.append(args[0])
+    for row in conn.execute(sql + " ORDER BY j.id DESC LIMIT 50", params):
+        line = f"{row['id']:>4}  {row['status']:<10} {row['shortcode']:<14}"
+        if row["type"]:
+            line += f" {row['type']:<9} {row['item_status']:<8} {(row['summary'] or '')[:60]}"
+        elif row["status"] == "pending" and row["attempts"]:
+            line += f" retry after {row['run_after']}"
+        if row["status"] == "failed" and row["error"]:
+            line += f" {row['error'][:80]}"
+        print(line)
+    print(f"queue: {db.counts(conn)}")
+
+
+def cmd_show(conn, args):
+    row = conn.execute(
+        """SELECT r.url, r.owner, i.* FROM reels r LEFT JOIN items i ON i.reel_id = r.id WHERE r.shortcode = ?""",
+        (args[0],),
+    ).fetchone()
+    if not row:
+        sys.exit(f"no reel {args[0]}")
+    data = dict(row)
+    data["fields"] = json.loads(data["fields"]) if data.get("fields") else None
+    print(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+def cmd_retry(conn, args):
+    n = db.retry(conn, int(args[0]) if args else None)
+    print(f"requeued {n} job(s)")
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] in {"-h", "--help", "help"}:
+        sys.exit(__doc__)
+    cmd, args = sys.argv[1], sys.argv[2:]
+    if cmd == "work":
+        import signal
+        import worker
+        signal.signal(signal.SIGINT, worker.stop)
+        signal.signal(signal.SIGTERM, worker.stop)
+        worker.work(once="--once" in args)
+        return
+    commands = {"add": cmd_add, "list": cmd_list, "show": cmd_show, "retry": cmd_retry}
+    if cmd not in commands:
+        sys.exit(__doc__)
+    conn = db.connect()
+    commands[cmd](conn, args)
+
+
+if __name__ == "__main__":
+    main()
