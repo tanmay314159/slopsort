@@ -19,6 +19,7 @@ import numpy as np
 import requests
 
 import config  # noqa: F401  (loads .env)
+import hosted
 
 BACKEND = os.getenv("WHISPER_BACKEND", "auto")  # auto | local | groq
 MODEL_GPU = os.getenv("WHISPER_MODEL") or "medium"
@@ -161,15 +162,14 @@ def transcribe_groq(audio_path, language):
     if prompt_for(language):
         data["prompt"] = prompt_for(language)
     with open(audio_path, "rb") as f:
-        resp = requests.post(
+        resp = hosted.post(
             GROQ_URL,
+            name="Groq",
             headers={"Authorization": f"Bearer {key}"},
             data=data,
             files={"file": ("audio.wav", f, "audio/wav")},
             timeout=300,
         )
-    if not resp.ok:
-        raise RuntimeError(f"Groq {resp.status_code}: {resp.text[:300]}")
     body = resp.json()
     segments = [
         {"start": round(s["start"], 2), "end": round(s["end"], 2), "text": s["text"].strip()}
@@ -224,8 +224,9 @@ def translate_with_llm(text, language):
     if not key or not text.strip():
         return None
     log(f"Translating {language} transcript to English with {GROQ_CHAT_MODEL}")
-    resp = requests.post(
+    resp = hosted.post(
         GROQ_CHAT_URL,
+        name="Groq",
         headers={"Authorization": f"Bearer {key}"},
         json={
             "model": GROQ_CHAT_MODEL,
@@ -242,8 +243,6 @@ def translate_with_llm(text, language):
         },
         timeout=120,
     )
-    if not resp.ok:
-        raise RuntimeError(f"Groq {resp.status_code}: {resp.text[:300]}")
     return resp.json()["choices"][0]["message"]["content"].strip()
 
 

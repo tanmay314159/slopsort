@@ -22,7 +22,7 @@ download → audio→text (local GPU / Groq) → judge(text)
 |---|---|---|---|
 | 1 | caption + transcript + location | local Ollama | free |
 | 2 | + OCR text from sampled frames | local | free |
-| 3 | 4–6 frames to a vision model | local `gemma3:4b` or hosted | quota |
+| 3 | 4 frames as one 2×2 collage to a vision model | Groq `qwen/qwen3.8-27b` | free tier |
 | 4 | nothing worked | bot asks the user | free |
 
 Every reel records which tier resolved it, so thresholds can be tuned after 20–30 reels.
@@ -34,7 +34,8 @@ Every reel records which tier resolved it, so thresholds can be tuned after 20�
 | `fetch_reel.py` | instaloader download | `metadata.json`, media (done) |
 | `transcribe.py` | ffmpeg audio, then Whisper: local GPU if CUDA and enough free VRAM, else Groq `whisper-large-v3` | `transcript.json` (with `backend`) |
 | `frames.py` | ffmpeg scene-change + evenly spaced frames, drop near-duplicates | `frames/*.jpg` |
-| `ocr.py` | OCR on sampled frames (hi + en) | `ocr.json` |
+| `ocr.py` | RapidOCR (onnxruntime, no PyTorch) on sampled frames; Latin script only for now | `ocr.json` |
+| `pipeline.py` | runs transcribe → tier 1 → frames + OCR → tier 2 → tier 3 → unsorted | `classification.json` with `history` |
 | `classify.py` | one LLM call: `{type, confidence, fields, missing}` via JSON schema | `classification.json` |
 | `rules.py` | required fields per type, "thin text" check; decides accept / escalate | — |
 | `db.py` + `worker.py` | SQLite items + jobs (pending/processing/done/failed), worker loop | `slopsort.db` |
@@ -54,7 +55,7 @@ Every reel records which tier resolved it, so thresholds can be tuned after 20�
 | 0 | `fetch_reel.py` | done |
 | 1 | `transcribe.py` with GPU / Groq fallback | done (GPU and CPU fallback tested; Groq path untested, needs key) |
 | 2 | `classify.py` (judge + rules), tier 1 on the 2 test reels | working via Groq; Ollama not installed yet |
-| 3 | `frames.py` + `ocr.py`, tiers 2–3 | |
+| 3 | `frames.py` + `ocr.py` + `pipeline.py`, tiers 2–3 | done (tested on 2 reels + stubbed escalation paths) |
 | 4 | SQLite queue + worker running the cascade | |
 | 5 | Telegram bot | |
 | 6 | Handlers: recipe + event, then places/itinerary, meme last | |
@@ -83,6 +84,11 @@ Keys live in `.env` (git-ignored), loaded by `config.py`.
 - OpenRouter audio input needs at least $0.50 account balance, even on `:free` models.
 - Accept rule only checks that required fields exist; the judge can still extract wrong items (onion -> "eggplant").
   Tighten later: minimum ingredient count, reject vague entries.
+
+- Groq vision (`qwen3.8-27b`) free tier: at most 3 images per request and 7,000 input tokens/minute, and the
+  limiter over-counts images. One 2×2 collage per request stays well inside it (~800 tokens).
+- On the Chukauni reel, tier 3 read potatoes, green chilli and onion from the frames: better than the noisy transcript.
+- OCR picks up background text too (map labels); harmless for the judge so far.
 
 ## Test set
 

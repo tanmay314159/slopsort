@@ -7,20 +7,27 @@ Backends (CLASSIFY_BACKEND=auto, the default): local Ollama first, Groq if Ollam
 and GROQ_API_KEY is set. The accept/escalate decision is made in code from the required
 fields, not from the model's own confidence.
 """
+import base64
+import io
 import json
 import os
 import sys
 from pathlib import Path
 
 import requests
+from PIL import Image
 
 import config  # noqa: F401  (loads .env)
+import hosted
 
 BACKEND = os.getenv("CLASSIFY_BACKEND", "auto")  # auto | ollama | groq
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
 GROQ_MODEL = os.getenv("GROQ_CHAT_MODEL", "openai/gpt-oss-120b")
+GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+VISION_FRAMES = int(os.getenv("VISION_FRAMES", "4"))  # tiled into one 2x2 collage to stay in free-tier limits
+MIN_INGREDIENTS = 3
 MAX_TRANSCRIPT_CHARS = 6000
 
 TYPES = ["itinerary", "places", "event", "watch", "recipe", "meme", "other"]
@@ -106,15 +113,15 @@ def load_json(path):
     return json.loads(path.read_text()) if path.exists() else None
 
 
-def build_bundle(folder):
+def build_bundle(folder, include_ocr=True, max_chars=MAX_TRANSCRIPT_CHARS):
     folder = Path(folder)
     meta = load_json(folder / "metadata.json") or {}
     transcript = load_json(folder / "transcript.json") or {}
-    ocr = load_json(folder / "ocr.json") or {}
+    ocr = (load_json(folder / "ocr.json") or {}) if include_ocr else {}
 
     text = (transcript.get("text") or "").strip()
-    if len(text) > MAX_TRANSCRIPT_CHARS:
-        text = text[:MAX_TRANSCRIPT_CHARS] + " ..."
+    if len(text) > max_chars:
+        text = text[:max_chars] + " ..."
     location = meta.get("location")
 
     parts = [
@@ -139,6 +146,10 @@ def is_thin(raw):
 
 
 def call_ollama(bundle):
+    try:
+        requests.get(f"{OLLAMA_URL}/api/version", timeout=2)
+    except requests.ConnectionError:
+        raise RuntimeError(f"Ollama not running at {OLLAMA_URL}") from None
     resp = requests.post(
         f"{OLLAMA_URL}/api/chat",
         json={
@@ -157,39 +168,95 @@ def call_ollama(bundle):
     return json.loads(resp.json()["message"]["content"]), f"ollama:{OLLAMA_MODEL}"
 
 
-def call_groq(bundle):
+def groq_json(model, messages):
+    """Chat call that must return JSON: schema mode first, plain JSON mode if the model rejects it."""
     key = os.getenv("GROQ_API_KEY")
     if not key:
         raise RuntimeError("GROQ_API_KEY not set")
-    schema_hint = "JSON schema for your answer:\n" + json.dumps(SCHEMA)
-    resp = requests.post(
-        GROQ_URL,
-        headers={"Authorization": f"Bearer {key}"},
-        json={
-            "model": GROQ_MODEL,
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT + "\n\n" + schema_hint},
-                {"role": "user", "content": bundle},
-            ],
-            "response_format": {"type": "json_schema", "json_schema": {"name": "reel", "schema": SCHEMA}},
-            "temperature": 0,
-        },
-        timeout=120,
-    )
-    if not resp.ok:
-        raise RuntimeError(f"Groq {resp.status_code}: {resp.text[:300]}")
-    return json.loads(resp.json()["choices"][0]["message"]["content"]), f"groq:{GROQ_MODEL}"
+    formats = [
+        {"type": "json_schema", "json_schema": {"name": "reel", "schema": SCHEMA}},
+        {"type": "json_object"},
+    ]
+    for fmt in formats:
+        try:
+            resp = hosted.post(
+                GROQ_URL,
+                name="Groq",
+                headers={"Authorization": f"Bearer {key}"},
+                json={"model": model, "messages": messages, "response_format": fmt, "temperature": 0,
+                      "max_completion_tokens": 1500},
+                timeout=180,
+            )
+        except RuntimeError as e:
+            # 400 can mean the model does not support schema mode: try plain JSON mode.
+            if str(e).startswith("Groq 400") and fmt is not formats[-1]:
+                continue
+            raise
+        return json.loads(resp.json()["choices"][0]["message"]["content"])
 
 
-def judge(bundle):
+def system_prompt():
+    return SYSTEM_PROMPT + "\n\nJSON schema for your answer:\n" + json.dumps(SCHEMA)
+
+
+def call_groq(bundle):
+    messages = [{"role": "system", "content": system_prompt()}, {"role": "user", "content": bundle}]
+    return groq_json(GROQ_MODEL, messages), f"groq:{GROQ_MODEL}"
+
+
+def call_groq_vision(bundle, images):
+    content = [{"type": "text", "text": (
+        bundle + "\n\nThe attached image is a grid of frames from the video, in reading order (left to right, "
+        "top to bottom). Use what you can see (ingredients, dishes, places, signs, posters, people's reactions) "
+        "together with the text above."
+    )}]
+    b64 = base64.b64encode(collage(images)).decode()
+    content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
+    messages = [{"role": "system", "content": system_prompt()}, {"role": "user", "content": content}]
+    return groq_json(GROQ_VISION_MODEL, messages), f"groq:{GROQ_VISION_MODEL}"
+
+
+def collage(paths, cell=512):
+    """Tile frames into one JPEG grid (2 columns): one image costs far less than several on Groq."""
+    tiles = []
+    for path in paths:
+        img = Image.open(path).convert("RGB")
+        img.thumbnail((cell, cell))
+        tiles.append(img)
+    cols = 1 if len(tiles) == 1 else 2
+    rows = -(-len(tiles) // cols)
+    w, h = max(t.width for t in tiles), max(t.height for t in tiles)
+    sheet = Image.new("RGB", (cols * w, rows * h), "black")
+    for i, tile in enumerate(tiles):
+        sheet.paste(tile, ((i % cols) * w, (i // cols) * h))
+    buf = io.BytesIO()
+    sheet.save(buf, "JPEG", quality=80)
+    return buf.getvalue()
+
+
+def pick_frames(folder, n=VISION_FRAMES):
+    frames = (load_json(Path(folder) / "frames.json") or {}).get("frames", [])
+    if len(frames) > n:
+        step = (len(frames) - 1) / (n - 1)
+        frames = [frames[round(i * step)] for i in range(n)]
+    return [Path(folder) / f["file"] for f in frames]
+
+
+def judge(bundle, images=None):
+    if images:
+        return call_groq_vision(bundle, images)
     order = {"ollama": [call_ollama], "groq": [call_groq]}.get(BACKEND, [call_ollama, call_groq])
-    errors = []
+    errors, limited = [], None
     for fn in order:
         try:
             return fn(bundle)
         except Exception as e:
             print(f"{fn.__name__} failed: {e}", file=sys.stderr)
             errors.append(f"{fn.__name__}: {e}")
+            if isinstance(e, hosted.RateLimited):
+                limited = e
+    if limited:
+        raise limited  # let the worker requeue instead of failing
     raise RuntimeError("All judge backends failed: " + "; ".join(errors))
 
 
@@ -197,27 +264,33 @@ def present(value):
     return value not in (None, "", [], {})
 
 
-def decide(result, raw):
+def decide(result, raw, has_frames=False):
     """Return (decision, reasons). decision is 'accept' or 'escalate'."""
     kind = result.get("type")
     fields = result.get("fields") or {}
     if kind not in TYPES:
         return "escalate", [f"unknown type {kind!r}"]
     if kind == "meme":
-        return "escalate", ["meme: needs frames for the sticker"]
+        return ("accept", []) if has_frames else ("escalate", ["meme: needs frames for the sticker"])
     if kind == "other":
         return "escalate", ["type is other"] + (["thin text"] if is_thin(raw) else [])
     missing = [f for f in REQUIRED[kind] if not present(fields.get(f))]
     if missing:
         return "escalate", [f"missing {', '.join(missing)}"]
+    if kind == "recipe" and len(fields.get("ingredients") or []) < MIN_INGREDIENTS:
+        return "escalate", [f"fewer than {MIN_INGREDIENTS} ingredients"]
     return "accept", []
 
 
 def classify_folder(folder, tier=1):
+    """tier 1: caption + transcript. tier 2: + on-screen text. tier 3: + frames to a vision model."""
     folder = Path(folder)
-    bundle, raw = build_bundle(folder)
-    result, backend = judge(bundle)
-    decision, reasons = decide(result, raw)
+    bundle, raw = build_bundle(folder, include_ocr=tier >= 2, max_chars=2000 if tier >= 3 else MAX_TRANSCRIPT_CHARS)
+    images = pick_frames(folder) if tier >= 3 else None
+    if tier >= 3 and not images:
+        raise RuntimeError("tier 3 needs frames: run frames.py first")
+    result, backend = judge(bundle, images)
+    decision, reasons = decide(result, raw, has_frames=tier >= 3)
     data = {
         "tier": tier,
         "backend": backend,
@@ -232,5 +305,6 @@ def classify_folder(folder, tier=1):
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        sys.exit("Usage: python classify.py <reel_folder>")
-    print(json.dumps(classify_folder(sys.argv[1]), indent=2, ensure_ascii=False))
+        sys.exit("Usage: python classify.py <reel_folder> [tier]")
+    tier = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+    print(json.dumps(classify_folder(sys.argv[1], tier), indent=2, ensure_ascii=False))
