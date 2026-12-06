@@ -6,6 +6,7 @@
   python slopsort.py show <shortcode>         the sorted item for a reel
   python slopsort.py retry [job_id]           requeue failed jobs
   python slopsort.py work [--once]            run the worker (--once: stop when the queue is empty)
+  python slopsort.py bot                      run the Telegram bot together with the worker
 """
 import json
 import re
@@ -80,6 +81,19 @@ def main():
         signal.signal(signal.SIGINT, worker.stop)
         signal.signal(signal.SIGTERM, worker.stop)
         worker.work(once="--once" in args)
+        return
+    if cmd == "bot":
+        import signal
+        import bot
+        import worker
+
+        def stop(signum, frame):
+            bot.stop_event.set()
+            worker.stop(signum, frame)
+
+        signal.signal(signal.SIGINT, stop)
+        signal.signal(signal.SIGTERM, stop)
+        bot.run()
         return
     commands = {"add": cmd_add, "list": cmd_list, "show": cmd_show, "retry": cmd_retry}
     if cmd not in commands:

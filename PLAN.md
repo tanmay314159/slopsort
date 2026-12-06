@@ -41,7 +41,7 @@ Every reel records which tier resolved it, so thresholds can be tuned after 20�
 | `db.py` + `worker.py` | SQLite reels / jobs / items; worker runs one reel at a time | `slopsort.db` |
 | `hosted.py` | Groq requests: waits out 429s, raises `RateLimited` so the worker requeues | — |
 | `slopsort.py` | CLI: `add <url>…` / `add -f file`, `list`, `show <shortcode>`, `retry`, `work [--once]` | — |
-| `bot.py` | Telegram long-polling bot: receive links, reply with summary card, reclassify buttons | — |
+| `bot.py` | Telegram long-polling bot + worker thread: queue shared links, reply with a summary card, change-type buttons, `/queue`, `/recent`; only `TELEGRAM_ALLOWED_USERS` | — |
 | `handlers/` | recipe, event, place, itinerary, watchlist, meme | rows + enrichments |
 
 ### Decision rules (code, not model confidence)
@@ -59,7 +59,7 @@ Every reel records which tier resolved it, so thresholds can be tuned after 20�
 | 2 | `classify.py` (judge + rules), tier 1 on the 2 test reels | working via Groq; Ollama not installed yet |
 | 3 | `frames.py` + `ocr.py` + `pipeline.py`, tiers 2–3 | done (tested on 2 reels + stubbed escalation paths) |
 | 4 | SQLite queue + worker running the cascade | done (`db.py`, `worker.py`, `slopsort.py` CLI) |
-| 5 | Telegram bot | |
+| 5 | Telegram bot (`bot.py`, `slopsort.py bot`) | done (tested with a real reel) |
 | 6 | Handlers: recipe + event, then places/itinerary, meme last | |
 | 7 | Local web UI (map, calendar, recipes), later a PWA share target over Tailscale | |
 

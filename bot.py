@@ -1,0 +1,263 @@
+"""Telegram bot: share a reel to @slopsortbot, get a summary card back when it is sorted.
+
+Long-polls the Bot API (no public server needed) and runs the queue worker in a background
+thread, so one command does everything:  python slopsort.py bot
+
+Only the Telegram user ids in TELEGRAM_ALLOWED_USERS (comma separated, in .env) are served.
+Anyone else gets their id back, so you can add yourself.
+"""
+import html
+import json
+import os
+import re
+import threading
+import time
+
+import requests
+
+import config  # noqa: F401  (loads .env)
+import db
+from fetch_reel import URL_PATTERN, get_shortcode
+
+TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+API = f"https://api.telegram.org/bot{TOKEN}"
+ALLOWED = {int(x) for x in re.findall(r"\d+", os.getenv("TELEGRAM_ALLOWED_USERS", ""))}
+POLL_TIMEOUT = 10  # seconds; also how often finished jobs are reported
+LINK = re.compile(r"https?://(?:www\.)?instagram\.com/\S+")
+
+TYPES = {
+    "recipe": "🍲 Recipe",
+    "places": "📍 Places",
+    "itinerary": "🗺️ Itinerary",
+    "event": "🎫 Event",
+    "watch": "🎬 Watchlist",
+    "meme": "😂 Meme",
+    "other": "📥 Other",
+}
+
+stop_event = threading.Event()
+
+
+def log(msg):
+    msg = str(msg)
+    if TOKEN:
+        msg = msg.replace(TOKEN, "<token>")  # request errors include the API URL
+    print(time.strftime("%H:%M:%S"), "[bot]", msg, flush=True)
+
+
+def api(method, **params):
+    resp = requests.post(f"{API}/{method}", json=params, timeout=POLL_TIMEOUT + 20)
+    data = resp.json()
+    if not data.get("ok"):
+        raise RuntimeError(f"Telegram {method}: {data.get('description')}")
+    return data["result"]
+
+
+def send(chat_id, text, reply_to=None, buttons=None):
+    params = {"chat_id": chat_id, "text": text, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}}
+    if reply_to:
+        params["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
+    if buttons:
+        params["reply_markup"] = {"inline_keyboard": buttons}
+    return api("sendMessage", **params)
+
+
+# ---------- cards ----------
+
+def esc(value):
+    return html.escape(str(value)) if value not in (None, "") else ""
+
+
+def bullet_list(items, limit=8):
+    items = [esc(i) for i in items if i]
+    more = f"\n<i>+{len(items) - limit} more</i>" if len(items) > limit else ""
+    return "\n".join(f"• {i}" for i in items[:limit]) + more
+
+
+def card(row):
+    """Summary text for a finished job."""
+    if row["job_status"] == "failed":
+        return f"❌ Could not process <code>{esc(row['shortcode'])}</code>\n<i>{esc((row['error'] or '')[:200])}</i>"
+
+    f = json.loads(row["fields"]) if row["fields"] else {}
+    kind = row["type"] or "other"
+    if row["status"] == "unsorted":
+        head = "📥 <b>Not sure what this is</b>, pick a type:"
+        return head + (f"\n<i>{esc(row['summary'])}</i>" if row["summary"] else "")
+
+    lines = [f"<b>{TYPES.get(kind, kind)}</b>"]
+    if kind == "recipe":
+        lines.append(f"<b>{esc(f.get('title'))}</b>" + (f" · {f['time_minutes']} min" if f.get("time_minutes") else ""))
+        if f.get("ingredients"):
+            lines.append(bullet_list(f["ingredients"]))
+    elif kind in ("places", "itinerary"):
+        places = f.get("places") or []
+        if kind == "itinerary" and f.get("title"):
+            lines.append(f"<b>{esc(f['title'])}</b>")
+        lines.append(bullet_list([
+            (f"Day {p['day']}: " if p.get("day") else "") + p["name"]
+            + (f" ({', '.join(x for x in (p.get('city'), p.get('region')) if x)})" if p.get("city") or p.get("region") else "")
+            for p in places
+        ]))
+        if f.get("tips"):
+            lines.append(f"💡 {len(f['tips'])} tips saved")
+    elif kind == "event":
+        lines.append(f"<b>{esc(f.get('title'))}</b>")
+        lines.append(" · ".join(x for x in (esc(f.get("event_date")), esc(f.get("venue"))) if x))
+        if f.get("ticket_sale_date"):
+            lines.append(f"🎟️ Tickets: {esc(f['ticket_sale_date'])}")
+    elif kind == "watch":
+        lines.append(f"<b>{esc(f.get('title'))}</b>" + (f" ({f['year']})" if f.get("year") else "")
+                     + (f" · {esc(f['kind'])}" if f.get("kind") else ""))
+        if f.get("recommended_by"):
+            lines.append(f"Recommended by {esc(f['recommended_by'])}")
+    if row["summary"] and kind not in ("recipe",):
+        lines.append(f"<i>{esc(row['summary'])}</i>")
+    return "\n".join(l for l in lines if l)
+
+
+def type_buttons(reel_id):
+    keys = list(TYPES)
+    rows = [keys[i:i + 3] for i in range(0, len(keys), 3)]
+    return [[{"text": TYPES[k], "callback_data": f"t:{reel_id}:{k}"} for k in row] for row in rows]
+
+
+def change_button(reel_id):
+    return [[{"text": "✏️ Change type", "callback_data": f"c:{reel_id}"}]]
+
+
+# ---------- handlers ----------
+
+def handle_message(conn, msg):
+    chat_id = msg["chat"]["id"]
+    user_id = msg.get("from", {}).get("id")
+    text = msg.get("text") or msg.get("caption") or ""
+
+    if user_id not in ALLOWED:
+        send(chat_id, f"This is a private bot. Your Telegram id is <code>{user_id}</code>.\n"
+                      f"To use it, add <code>TELEGRAM_ALLOWED_USERS={user_id}</code> to .env and restart.")
+        log(f"ignored user {user_id}")
+        return
+
+    if text.startswith("/start") or text.startswith("/help"):
+        send(chat_id, "Share a reel to me (or paste its link) and I'll sort it.\n"
+                      "/queue - what's waiting\n/recent - last sorted reels")
+        return
+    if text.startswith("/queue"):
+        c = db.counts(conn)
+        send(chat_id, f"⏳ pending {c.get('pending', 0)} · ⚙️ processing {c.get('processing', 0)} · "
+                      f"✅ done {c.get('done', 0)} · ❌ failed {c.get('failed', 0)}")
+        return
+    if text.startswith("/recent"):
+        rows = conn.execute(
+            """SELECT r.shortcode, i.type, i.status, i.summary FROM items i JOIN reels r ON r.id = i.reel_id
+               ORDER BY i.updated_at DESC LIMIT 10"""
+        ).fetchall()
+        send(chat_id, "\n".join(
+            f"{TYPES.get(r['type'], r['type']).split()[0]} {esc((r['summary'] or r['shortcode'])[:70])}" for r in rows
+        ) or "Nothing sorted yet.")
+        return
+
+    links = [u for u in LINK.findall(text) if URL_PATTERN.search(u)]
+    if not links:
+        send(chat_id, "Send me an Instagram reel or post link.", reply_to=msg["message_id"])
+        return
+    for url in links:
+        shortcode = get_shortcode(url)
+        _, job_id, created = db.enqueue(conn, url, shortcode, source="telegram",
+                                        chat_id=chat_id, message_id=msg["message_id"])
+        if created:
+            ahead = db.queue_position(conn, job_id)
+            send(chat_id, "⏳ Queued" + (f", {ahead} ahead of it" if ahead else ", starting now"),
+                 reply_to=msg["message_id"])
+        else:
+            send(chat_id, "Already saved, here it is:", reply_to=msg["message_id"])
+            row = conn.execute("SELECT id FROM reels WHERE shortcode = ?", (shortcode,)).fetchone()
+            item = conn.execute("SELECT 1 FROM items WHERE reel_id = ?", (row["id"],)).fetchone()
+            if item:
+                with conn:  # report the existing result again
+                    conn.execute("UPDATE reels SET chat_id = ?, message_id = ? WHERE id = ?",
+                                 (chat_id, msg["message_id"], row["id"]))
+                    conn.execute("UPDATE jobs SET notified_at = NULL WHERE reel_id = ?", (row["id"],))
+
+
+def handle_callback(conn, cb):
+    user_id = cb["from"]["id"]
+    if user_id not in ALLOWED:
+        api("answerCallbackQuery", callback_query_id=cb["id"])
+        return
+    msg = cb["message"]
+    action, reel_id, *rest = cb["data"].split(":")
+    reel_id = int(reel_id)
+    if action == "c":  # show the type picker
+        api("editMessageReplyMarkup", chat_id=msg["chat"]["id"], message_id=msg["message_id"],
+            reply_markup={"inline_keyboard": type_buttons(reel_id)})
+        api("answerCallbackQuery", callback_query_id=cb["id"])
+    elif action == "t":  # set the type
+        kind = rest[0]
+        db.set_type(conn, reel_id, kind)
+        api("editMessageText", chat_id=msg["chat"]["id"], message_id=msg["message_id"], parse_mode="HTML",
+            text=f"<b>{TYPES.get(kind, kind)}</b>\n<i>Type set by you.</i>",
+            reply_markup={"inline_keyboard": change_button(reel_id)})
+        api("answerCallbackQuery", callback_query_id=cb["id"], text=f"Saved as {kind}")
+        log(f"reel {reel_id} set to {kind} by user")
+
+
+def report_finished(conn):
+    for row in db.unnotified(conn):
+        try:
+            unsorted = row["job_status"] == "done" and row["status"] == "unsorted"
+            buttons = None
+            if row["job_status"] == "done":
+                buttons = type_buttons(row["reel_id"]) if unsorted else change_button(row["reel_id"])
+            send(row["chat_id"], card(row), reply_to=row["message_id"], buttons=buttons)
+        except Exception as e:
+            log(f"could not report job {row['job_id']}: {e}")
+        db.mark_notified(conn, row["job_id"])
+
+
+# ---------- main loop ----------
+
+def run(with_worker=True):
+    if not TOKEN:
+        raise SystemExit("TELEGRAM_BOT_TOKEN is not set in .env")
+    me = api("getMe")
+    log(f"running as @{me['username']}; allowed users: {sorted(ALLOWED) or 'none yet'}")
+    conn = db.connect()
+
+    if with_worker:
+        import worker
+        threading.Thread(target=worker.work, name="worker", daemon=True).start()
+
+    offset = None
+    while not stop_event.is_set():
+        try:
+            updates = api("getUpdates", offset=offset, timeout=POLL_TIMEOUT,
+                          allowed_updates=["message", "callback_query"])
+        except Exception as e:
+            log(f"poll failed: {e}")
+            time.sleep(5)
+            continue
+        for update in updates:
+            offset = update["update_id"] + 1
+            try:
+                if "message" in update:
+                    handle_message(conn, update["message"])
+                elif "callback_query" in update:
+                    handle_callback(conn, update["callback_query"])
+            except Exception as e:
+                log(f"update {update['update_id']} failed: {e}")
+        report_finished(conn)
+
+
+if __name__ == "__main__":
+    import signal
+    import worker
+
+    def stop(signum, frame):
+        stop_event.set()
+        worker.stop(signum, frame)
+
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+    run()

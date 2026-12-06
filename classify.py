@@ -93,6 +93,7 @@ Rules:
   misspellings of well-known places, e.g. "Gurudonmark" -> "Gurudongmar").
 - Only extract what the reel actually says or shows. Do not invent ingredients, dates or places.
   Leave a field null or empty if it is not there.
+- Ignore self-promotion ("follow us", "save this", "link in bio", giveaways): it is not a tip or a field.
 - confidence is 0 to 1: how sure you are about the type.
 - summary is one short sentence describing the reel.
 Answer with JSON only."""

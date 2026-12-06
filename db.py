@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS reels (
     caption     TEXT,
     folder      TEXT,
     source      TEXT,              -- cli, telegram, ...
+    chat_id     INTEGER,           -- Telegram chat to report back to
+    message_id  INTEGER,           -- the message that shared it
     added_at    TEXT NOT NULL
 );
 
@@ -35,7 +37,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     error       TEXT,
     created_at  TEXT NOT NULL,
     started_at  TEXT,
-    finished_at TEXT
+    finished_at TEXT,
+    notified_at TEXT                -- when the bot reported the result
 );
 CREATE INDEX IF NOT EXISTS jobs_ready ON jobs (status, run_after);
 
@@ -65,10 +68,27 @@ def connect(path=DB_PATH):
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript(SCHEMA)
+    migrate(conn)
     return conn
 
 
-def enqueue(conn, url, shortcode, source="cli"):
+# Columns added after the first release; ALTER them into older databases.
+MIGRATIONS = {
+    "reels": {"chat_id": "INTEGER", "message_id": "INTEGER"},
+    "jobs": {"notified_at": "TEXT"},
+}
+
+
+def migrate(conn):
+    for table, cols in MIGRATIONS.items():
+        have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for col, kind in cols.items():
+            if col not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+    conn.commit()
+
+
+def enqueue(conn, url, shortcode, source="cli", chat_id=None, message_id=None):
     """Add a reel and a pending job. Returns (reel_id, job_id, created). Duplicates are not re-added."""
     with conn:
         row = conn.execute("SELECT id FROM reels WHERE shortcode = ?", (shortcode,)).fetchone()
@@ -78,8 +98,8 @@ def enqueue(conn, url, shortcode, source="cli"):
             ).fetchone()
             return row["id"], job["id"] if job else None, False
         reel_id = conn.execute(
-            "INSERT INTO reels (shortcode, url, source, added_at) VALUES (?, ?, ?, ?)",
-            (shortcode, url, source, now()),
+            "INSERT INTO reels (shortcode, url, source, chat_id, message_id, added_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (shortcode, url, source, chat_id, message_id, now()),
         ).lastrowid
         job_id = conn.execute(
             "INSERT INTO jobs (reel_id, run_after, created_at) VALUES (?, ?, ?)",
@@ -192,6 +212,44 @@ def save_item(conn, reel_id, result):
                 result.get("tier"), result.get("backend"), now(), now(),
             ),
         )
+
+
+def queue_position(conn, job_id):
+    """How many pending/processing jobs are ahead of this one."""
+    return conn.execute(
+        "SELECT COUNT(*) FROM jobs WHERE status IN ('pending', 'processing') AND id < ?", (job_id,)
+    ).fetchone()[0]
+
+
+def unnotified(conn):
+    """Finished jobs from Telegram whose result has not been sent yet."""
+    return conn.execute(
+        """SELECT j.id AS job_id, j.status AS job_status, j.error, r.id AS reel_id, r.shortcode, r.url,
+                  r.chat_id, r.message_id, i.type, i.status, i.summary, i.fields, i.tier
+           FROM jobs j JOIN reels r ON r.id = j.reel_id LEFT JOIN items i ON i.reel_id = r.id
+           WHERE j.status IN ('done', 'failed') AND j.notified_at IS NULL AND r.chat_id IS NOT NULL
+           ORDER BY j.id"""
+    ).fetchall()
+
+
+def mark_notified(conn, job_id):
+    with conn:
+        conn.execute("UPDATE jobs SET notified_at = ? WHERE id = ?", (now(), job_id))
+
+
+def set_type(conn, reel_id, kind):
+    """Manual reclassification from the bot."""
+    with conn:
+        updated = conn.execute(
+            "UPDATE items SET type = ?, status = 'sorted', backend = 'manual', updated_at = ? WHERE reel_id = ?",
+            (kind, now(), reel_id),
+        ).rowcount
+        if not updated:
+            conn.execute(
+                "INSERT INTO items (reel_id, type, status, backend, created_at, updated_at) "
+                "VALUES (?, ?, 'sorted', 'manual', ?, ?)",
+                (reel_id, kind, now(), now()),
+            )
 
 
 def counts(conn):
