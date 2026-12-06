@@ -53,7 +53,7 @@ Every reel records which tier resolved it, so thresholds can be tuned after 20â€
 |---|---|---|
 | 0 | `fetch_reel.py` | done |
 | 1 | `transcribe.py` with GPU / Groq fallback | done (GPU and CPU fallback tested; Groq path untested, needs key) |
-| 2 | `classify.py` + `rules.py`, tier 1 on the 2 test reels | next |
+| 2 | `classify.py` (judge + rules), tier 1 on the 2 test reels | working via Groq; Ollama not installed yet |
 | 3 | `frames.py` + `ocr.py`, tiers 2â€“3 | |
 | 4 | SQLite queue + worker running the cascade | |
 | 5 | Telegram bot | |
@@ -65,16 +65,24 @@ Every reel records which tier resolved it, so thresholds can be tuned after 20â€
 | Var | Default | Meaning |
 |---|---|---|
 | `WHISPER_BACKEND` | `auto` | `auto`, `local` or `groq` |
-| `WHISPER_MODEL` | `large-v3` on GPU, `small` on CPU | local model size |
+| `WHISPER_MODEL` | `medium` on GPU, `small` on CPU | local model size (`large-v3` optional) |
+| `CLASSIFY_BACKEND` | `auto` | `auto` (Ollama then Groq), `ollama` or `groq` |
 | `WHISPER_MIN_VRAM_MB` | `4000` | free VRAM needed to run locally on GPU |
-| `GROQ_API_KEY` | â€” | enables the Groq fallback |
+| `GROQ_API_KEY` | â€” | enables Groq (Whisper fallback, text judge `openai/gpt-oss-120b`) |
+
+Keys live in `.env` (git-ignored), loaded by `config.py`.
 
 ## Findings
 
 - GPU works (cuBLAS/cuDNN from pip `nvidia-*` packages, preloaded in `transcribe.py`). `medium` on GPU: 130 s Hinglish reel in ~11 s.
-- Not every reel is Hindi/English: `DUf2y1rkRni` is Tamil. The Hinglish prompt derailed it, so the prompt is now only used
-  when the detected language is hi/en/ur. Tamil on `medium` is usable but rough; `large-v3` should help.
-- The judge must handle transcripts in any script (Tamil, Devanagari, Roman Hinglish), and must not trust a transcript blindly.
+- Target content is ~99% Hindi/English, where `medium` on GPU is good. Other languages get no special routing:
+  the Hinglish prompt is switched off for them and the cascade (OCR, frames, Unsorted) handles the rest.
+- Whisper on Tamil (test reel `DUf2y1rkRni`) is unreliable even with Groq `large-v3`; not worth optimising for now.
+- Fallback for other languages: after Whisper, Groq `gpt-oss-120b` cleans and translates the transcript to English
+  (`text_en` in `transcript.json`), and the judge prefers it. It cannot rescue a transcript that is mostly noise.
+- OpenRouter audio input needs at least $0.50 account balance, even on `:free` models.
+- Accept rule only checks that required fields exist; the judge can still extract wrong items (onion -> "eggplant").
+  Tighten later: minimum ingredient count, reject vague entries.
 
 ## Test set
 

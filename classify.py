@@ -14,10 +14,12 @@ from pathlib import Path
 
 import requests
 
+import config  # noqa: F401  (loads .env)
+
 BACKEND = os.getenv("CLASSIFY_BACKEND", "auto")  # auto | ollama | groq
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
-GROQ_MODEL = os.getenv("GROQ_CHAT_MODEL", "llama-3.3-70b-versatile")
+GROQ_MODEL = os.getenv("GROQ_CHAT_MODEL", "openai/gpt-oss-120b")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 MAX_TRANSCRIPT_CHARS = 6000
 
@@ -123,6 +125,8 @@ def build_bundle(folder):
         f"Transcript language: {transcript.get('language') or 'unknown'}",
         f"Transcript: {text or '(no speech)'}",
     ]
+    if transcript.get("text_en"):
+        parts.append(f"Transcript, English translation (prefer this; the original above is noisy): {transcript['text_en']}")
     if ocr.get("text"):
         parts.append(f"On-screen text: {ocr['text']}")
     return "\n".join(parts), {"caption": meta.get("caption") or "", "transcript": text, "ocr": ocr.get("text") or ""}
@@ -167,12 +171,13 @@ def call_groq(bundle):
                 {"role": "system", "content": SYSTEM_PROMPT + "\n\n" + schema_hint},
                 {"role": "user", "content": bundle},
             ],
-            "response_format": {"type": "json_object"},
+            "response_format": {"type": "json_schema", "json_schema": {"name": "reel", "schema": SCHEMA}},
             "temperature": 0,
         },
         timeout=120,
     )
-    resp.raise_for_status()
+    if not resp.ok:
+        raise RuntimeError(f"Groq {resp.status_code}: {resp.text[:300]}")
     return json.loads(resp.json()["choices"][0]["message"]["content"]), f"groq:{GROQ_MODEL}"
 
 
