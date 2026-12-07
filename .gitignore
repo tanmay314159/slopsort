@@ -13,3 +13,6 @@ downloads/
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Handler outputs (calendar files, stickers)
+exports/

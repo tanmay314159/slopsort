@@ -13,6 +13,8 @@ import re
 import threading
 import time
 
+from pathlib import Path
+
 import requests
 
 import config  # noqa: F401  (loads .env)
@@ -62,6 +64,43 @@ def send(chat_id, text, reply_to=None, buttons=None):
     return api("sendMessage", **params)
 
 
+def send_file(method, field, chat_id, path, reply_to=None, **params):
+    """sendDocument / sendSticker with a local file (multipart upload)."""
+    data = {"chat_id": chat_id, **params}
+    if reply_to:
+        data["reply_parameters"] = json.dumps({"message_id": reply_to, "allow_sending_without_reply": True})
+    with open(path, "rb") as f:
+        resp = requests.post(f"{API}/{method}", data=data, files={field: (Path(path).name, f)}, timeout=60)
+    body = resp.json()
+    if not body.get("ok"):
+        raise RuntimeError(f"Telegram {method}: {body.get('description')}")
+    return body["result"]
+
+
+def send_extras(conn, chat_id, reel_id, reply_to=None):
+    """Attachments a handler produced: calendar file for events, sticker for memes."""
+    ev = conn.execute("SELECT title, ics_path FROM events WHERE reel_id = ?", (reel_id,)).fetchone()
+    if ev and ev["ics_path"] and Path(ev["ics_path"]).exists():
+        send_file("sendDocument", "document", chat_id, ev["ics_path"], reply_to,
+                  caption="📅 Tap to add to your calendar (reminders 1 week and 1 day before)")
+    st = conn.execute("SELECT path FROM stickers WHERE reel_id = ?", (reel_id,)).fetchone()
+    if st and Path(st["path"]).exists():
+        send_file("sendSticker", "sticker", chat_id, st["path"], reply_to)
+
+
+def map_line(conn, reel_id):
+    rows = conn.execute("SELECT geo_quality FROM places WHERE reel_id = ?", (reel_id,)).fetchall()
+    if not rows:
+        return ""
+    exact = sum(r["geo_quality"] == "exact" for r in rows)
+    near = sum(r["geo_quality"] in ("city", "region") for r in rows)
+    parts = [f"{exact} pinned"] + ([f"{near} near their city"] if near else [])
+    missing = len(rows) - exact - near
+    if missing:
+        parts.append(f"{missing} not found")
+    return "🗺️ " + ", ".join(parts)
+
+
 # ---------- cards ----------
 
 def esc(value):
@@ -74,7 +113,7 @@ def bullet_list(items, limit=8):
     return "\n".join(f"• {i}" for i in items[:limit]) + more
 
 
-def card(row):
+def card(row, conn=None):
     """Summary text for a finished job."""
     if row["job_status"] == "failed":
         return f"❌ Could not process <code>{esc(row['shortcode'])}</code>\n<i>{esc((row['error'] or '')[:200])}</i>"
@@ -99,6 +138,8 @@ def card(row):
             + (f" ({', '.join(x for x in (p.get('city'), p.get('region')) if x)})" if p.get("city") or p.get("region") else "")
             for p in places
         ]))
+        if conn is not None:
+            lines.append(map_line(conn, row["reel_id"]))
         if f.get("tips"):
             lines.append(f"💡 {len(f['tips'])} tips saved")
     elif kind == "event":
@@ -196,6 +237,18 @@ def handle_callback(conn, cb):
     elif action == "t":  # set the type
         kind = rest[0]
         db.set_type(conn, reel_id, kind)
+        try:  # e.g. "meme" makes the sticker; fields from another type are not re-extracted
+            import handlers
+            if kind == "meme":
+                folder = handlers.ROOT / "downloads" / conn.execute(
+                    "SELECT shortcode FROM reels WHERE id = ?", (reel_id,)).fetchone()["shortcode"]
+                if not (folder / "frames.json").exists():
+                    from frames import sample_folder
+                    sample_folder(folder)
+            handlers.apply(conn, reel_id)
+            send_extras(conn, msg["chat"]["id"], reel_id)
+        except Exception as e:
+            log(f"handler after manual type change failed: {e}")
         api("editMessageText", chat_id=msg["chat"]["id"], message_id=msg["message_id"], parse_mode="HTML",
             text=f"<b>{TYPES.get(kind, kind)}</b>\n<i>Type set by you.</i>",
             reply_markup={"inline_keyboard": change_button(reel_id)})
@@ -210,7 +263,9 @@ def report_finished(conn):
             buttons = None
             if row["job_status"] == "done":
                 buttons = type_buttons(row["reel_id"]) if unsorted else change_button(row["reel_id"])
-            send(row["chat_id"], card(row), reply_to=row["message_id"], buttons=buttons)
+            send(row["chat_id"], card(row, conn), reply_to=row["message_id"], buttons=buttons)
+            if row["job_status"] == "done" and not unsorted:
+                send_extras(conn, row["chat_id"], row["reel_id"], reply_to=row["message_id"])
         except Exception as e:
             log(f"could not report job {row['job_id']}: {e}")
         db.mark_notified(conn, row["job_id"])

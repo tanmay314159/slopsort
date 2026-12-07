@@ -42,7 +42,7 @@ Every reel records which tier resolved it, so thresholds can be tuned after 20�
 | `hosted.py` | Groq requests: waits out 429s, raises `RateLimited` so the worker requeues | — |
 | `slopsort.py` | CLI: `add <url>…` / `add -f file`, `list`, `show <shortcode>`, `retry`, `work [--once]` | — |
 | `bot.py` | Telegram long-polling bot + worker thread: queue shared links, reply with a summary card, change-type buttons, `/queue`, `/recent`; only `TELEGRAM_ALLOWED_USERS` | — |
-| `handlers/` | recipe, event, place, itinerary, watchlist, meme | rows + enrichments |
+| `handlers.py` | places → geocoded `places` rows; event → `events` + `exports/events/*.ics` and `exports/calendar.ics`; recipe → `recipes`; watch → `watchlist`; meme → `exports/stickers/*.webp` | tables + exports |
 
 ### Decision rules (code, not model confidence)
 
@@ -60,7 +60,7 @@ Every reel records which tier resolved it, so thresholds can be tuned after 20�
 | 3 | `frames.py` + `ocr.py` + `pipeline.py`, tiers 2–3 | done (tested on 2 reels + stubbed escalation paths) |
 | 4 | SQLite queue + worker running the cascade | done (`db.py`, `worker.py`, `slopsort.py` CLI) |
 | 5 | Telegram bot (`bot.py`, `slopsort.py bot`) | done (tested with a real reel) |
-| 6 | Handlers: recipe + event, then places/itinerary, meme last | |
+| 6 | Handlers (`handlers.py`): places/itinerary geocoding, event .ics, recipe, watchlist, meme sticker | done |
 | 7 | Local web UI (map, calendar, recipes), later a PWA share target over Tailscale | |
 
 ## Config (env vars)
@@ -100,6 +100,14 @@ Keys live in `.env` (git-ignored), loaded by `config.py`.
   using an attempt.
 - Other errors: retry after 1, 5, then 30 min; `failed` after 3 attempts; `slopsort.py retry` requeues.
 - Jobs left `processing` by a crashed worker are requeued on the next start.
+
+### Geocoding notes
+
+- Nominatim (OpenStreetMap), max 1 request/s, every query cached in `geocache`.
+- Tries name + area, then fewer area words, then the name without a landmark word ("Gurudongmar Lake" is
+  "Gurudongmar" in OSM). A match must mention the most specific area known (city, else region), or a
+  same-name cafe in another city wins. Otherwise falls back to the city/region centre (`geo_quality`).
+- Small cafes are often missing from OSM, so many food spots land at the city centre.
 
 ## Test set
 

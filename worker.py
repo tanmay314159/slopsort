@@ -50,6 +50,13 @@ def run_job(conn, job):
 
     result = process(folder)
     db.save_item(conn, job["reel_id"], result)
+    try:
+        import handlers
+        out = handlers.apply(conn, job["reel_id"])
+        if out:
+            log(f"  handler: {out}")
+    except Exception as e:  # the classification is saved; a handler problem should not fail the reel
+        log(f"  handler error: {type(e).__name__}: {e}")
     return result
 
 

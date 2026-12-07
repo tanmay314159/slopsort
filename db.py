@@ -55,6 +55,70 @@ CREATE TABLE IF NOT EXISTS items (
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
+
+-- Handler outputs (phase 6). Each handler replaces its rows for a reel when it re-runs.
+CREATE TABLE IF NOT EXISTS places (
+    id          INTEGER PRIMARY KEY,
+    reel_id     INTEGER NOT NULL REFERENCES reels(id),
+    name        TEXT NOT NULL,
+    city        TEXT,
+    region      TEXT,
+    country     TEXT,
+    category    TEXT,
+    day         INTEGER,            -- itinerary day, if any
+    price       TEXT,
+    note        TEXT,
+    lat         REAL,
+    lng         REAL,
+    geo_quality TEXT,               -- exact / city / region / none
+    geo_display TEXT                -- what OpenStreetMap matched
+);
+CREATE INDEX IF NOT EXISTS places_reel ON places (reel_id);
+
+CREATE TABLE IF NOT EXISTS events (
+    id               INTEGER PRIMARY KEY,
+    reel_id          INTEGER NOT NULL UNIQUE REFERENCES reels(id),
+    title            TEXT NOT NULL,
+    event_date       TEXT,           -- YYYY-MM-DD
+    event_time       TEXT,           -- HH:MM
+    venue            TEXT,
+    ticket_sale_date TEXT,
+    ics_path         TEXT
+);
+
+CREATE TABLE IF NOT EXISTS recipes (
+    id           INTEGER PRIMARY KEY,
+    reel_id      INTEGER NOT NULL UNIQUE REFERENCES reels(id),
+    title        TEXT,
+    ingredients  TEXT,               -- JSON list
+    steps        TEXT,               -- JSON list
+    time_minutes INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS watchlist (
+    id             INTEGER PRIMARY KEY,
+    reel_id        INTEGER NOT NULL UNIQUE REFERENCES reels(id),
+    title          TEXT NOT NULL,
+    year           INTEGER,
+    kind           TEXT,
+    recommended_by TEXT,
+    watched        INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS stickers (
+    id       INTEGER PRIMARY KEY,
+    reel_id  INTEGER NOT NULL UNIQUE REFERENCES reels(id),
+    path     TEXT NOT NULL,
+    frame    TEXT
+);
+
+CREATE TABLE IF NOT EXISTS geocache (
+    query      TEXT PRIMARY KEY,
+    lat        REAL,
+    lng        REAL,
+    display    TEXT,
+    fetched_at TEXT NOT NULL
+);
 """
 
 

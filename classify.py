@@ -56,6 +56,7 @@ SCHEMA = {
                             "country": {"type": ["string", "null"]},
                             "category": {"type": ["string", "null"]},
                             "day": {"type": ["integer", "null"]},
+                            "price": {"type": ["string", "null"]},
                             "note": {"type": ["string", "null"]},
                         },
                         "required": ["name"],
@@ -63,6 +64,7 @@ SCHEMA = {
                 },
                 "tips": {"type": "array", "items": {"type": "string"}},
                 "event_date": {"type": ["string", "null"]},
+                "event_time": {"type": ["string", "null"]},
                 "venue": {"type": ["string", "null"]},
                 "ticket_sale_date": {"type": ["string", "null"]},
                 "year": {"type": ["integer", "null"]},
@@ -80,7 +82,9 @@ speech transcript and on-screen text, decide what kind of reel it is and extract
 Types:
 - itinerary: a trip plan with days or an ordered route. fields: title, places (with day), tips
 - places: one or more places worth visiting (cafes, lakes, shops, viewpoints). fields: places, tips
-- event: a concert, movie release, show or festival with a date. fields: title, event_date (YYYY-MM-DD), venue, places, ticket_sale_date
+  (each place: name as it would appear on a map, city, region, country, category, price if mentioned, note)
+- event: a concert, movie release, show or festival with a date. fields: title, event_date (YYYY-MM-DD),
+  event_time (HH:MM, 24h) if said, venue (include the city), ticket_sale_date (YYYY-MM-DD) if said
 - watch: a movie or show recommendation. fields: title, year, kind (movie/series/documentary), recommended_by
 - recipe: a dish being cooked. fields: title, ingredients (with quantities if said), steps, time_minutes
 - meme: humour or a reaction clip with no other practical use
@@ -93,6 +97,8 @@ Rules:
   misspellings of well-known places, e.g. "Gurudonmark" -> "Gurudongmar").
 - Only extract what the reel actually says or shows. Do not invent ingredients, dates or places.
   Leave a field null or empty if it is not there.
+- Tips must keep the concrete details: routes and transport options (e.g. "train to Gorakhpur, then bus"),
+  prices and budgets, timings, permits, what to order. One tip per distinct piece of advice.
 - Ignore self-promotion ("follow us", "save this", "link in bio", giveaways): it is not a tip or a field.
 - confidence is 0 to 1: how sure you are about the type.
 - summary is one short sentence describing the reel.

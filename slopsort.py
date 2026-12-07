@@ -7,6 +7,7 @@
   python slopsort.py retry [job_id]           requeue failed jobs
   python slopsort.py work [--once]            run the worker (--once: stop when the queue is empty)
   python slopsort.py bot                      run the Telegram bot together with the worker
+  python slopsort.py handle [shortcode]       (re)run type handlers: geocode, calendar, sticker (default: all)
 """
 import json
 import re
@@ -71,6 +72,17 @@ def cmd_retry(conn, args):
     print(f"requeued {n} job(s)")
 
 
+def cmd_handle(conn, args):
+    import handlers
+    sql = "SELECT r.id, r.shortcode, i.type FROM reels r JOIN items i ON i.reel_id = r.id WHERE i.status = 'sorted'"
+    params = []
+    if args:
+        sql += " AND r.shortcode = ?"
+        params.append(args[0])
+    for row in conn.execute(sql, params).fetchall():
+        print(f"{row['shortcode']:<14} {row['type']:<10} {handlers.apply(conn, row['id'])}")
+
+
 def main():
     if len(sys.argv) < 2 or sys.argv[1] in {"-h", "--help", "help"}:
         sys.exit(__doc__)
@@ -95,7 +107,7 @@ def main():
         signal.signal(signal.SIGTERM, stop)
         bot.run()
         return
-    commands = {"add": cmd_add, "list": cmd_list, "show": cmd_show, "retry": cmd_retry}
+    commands = {"add": cmd_add, "list": cmd_list, "show": cmd_show, "retry": cmd_retry, "handle": cmd_handle}
     if cmd not in commands:
         sys.exit(__doc__)
     conn = db.connect()
