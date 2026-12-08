@@ -44,7 +44,7 @@ window.addEventListener("hashchange", () => show(location.hash.slice(1)));
 async function loadSummary() {
   const s = await api("/api/summary");
   for (const [key, value] of Object.entries({ places: s.places, events: s.events, recipes: s.recipes, watch: s.watch, inbox: s.inbox })) {
-    $(`[data-count="${key}"]`).textContent = value || "";
+    document.querySelectorAll(`[data-count="${key}"]`).forEach((el) => { el.textContent = value || ""; });
   }
   const q = $("#queue");
   q.hidden = !s.queue;
@@ -62,7 +62,7 @@ function kindOf(p) {
   if (TOWN.test(p.category || "") || (p.reel_type === "itinerary" && !p.category)) return "town";
   return "sight";
 }
-const COLORS = { food: "#e3901b", sight: "#2e7d5b", town: "#2949c6" };
+const COLORS = { food: "#ffc900", sight: "#23a094", town: "#ff90e8" };
 const areaOf = (p) => p.city || p.region || p.country || "Unknown area";
 
 async function loadMap() {
@@ -126,13 +126,14 @@ function drawPlaces() {
     const exact = p.geo_quality === "exact", kindName = kindOf(p);
     const m = L.circleMarker([p._lat, p._lng], {
       radius: exact ? 7 : 6,
-      color: exact ? "#ffffff" : "#55627a",
-      weight: 2,
+      color: "#000000",
+      weight: exact ? 1.5 : 1.5,
       dashArray: exact ? null : "3 3",
       fillColor: exact ? COLORS[kindName] : "#ffffff",
       fillOpacity: 1,
     }).addTo(map);
     m._label = { content: esc(p.name), className: `label${exact ? "" : " approx"}`, dir: p._dir || "right" };
+    m._exact = exact;
     m.bindPopup(popupHtml(p), { maxWidth: 280 });
     m.on("click", () => highlight(p.id));
     markers.set(p.id, m);
@@ -196,15 +197,18 @@ function updateLabels() {
       t.getElement().addEventListener("click", () => map.flyToBounds(t._bounds.pad(0.3), { maxZoom: 15, duration: 0.6 }));
     }
   });
-  if (!close) declutter();
+  declutter(close ? placeLabels() : areaLabels.map((t) => ({ el: t.getElement(), rank: t._count })));
 }
 
-// Hide area labels that would overlap a bigger one; they reappear as you zoom in.
-function declutter() {
+// Exact spots keep their names over approximate ones.
+function placeLabels() {
+  return [...markers.values()].map((m) => ({ el: m.getTooltip()?.getElement(), rank: m._exact ? 1 : 0 }));
+}
+
+// Hide labels that would overlap a more important one; they reappear as you zoom in.
+function declutter(labels) {
   const kept = [];
-  [...areaLabels].sort((a, b) => b._count - a._count).forEach((t) => {
-    const el = t.getElement();
-    if (!el) return;
+  labels.filter((l) => l.el).sort((a, b) => b.rank - a.rank).forEach(({ el }) => {
     el.style.visibility = "";
     const r = el.getBoundingClientRect();
     const hit = kept.some((k) => r.left < k.right && r.right > k.left && r.top < k.bottom && r.bottom > k.top);
@@ -322,6 +326,19 @@ async function loadWatch() {
 
 /* ---------- inbox ---------- */
 
+// The steps a reel went through, cheapest first, ending in what it became (see PLAN.md: the cascade).
+function path(r, result) {
+  const steps = [];
+  if (r.job_status === "done" || r.tier) {
+    steps.push("Downloaded", "Listened");
+    if (r.tier >= 2 || r.status === "unsorted") steps.push("Read on-screen text");
+    if (r.tier >= 3 || r.status === "unsorted") steps.push("Looked at frames");
+  }
+  const sep = `<li class="sep" aria-hidden="true">›</li>`;
+  const chips = steps.map((s) => `<li>${s}</li>${sep}`).join("");
+  return `<ol class="path" aria-label="Steps taken">${chips}<li class="result">${result}</li></ol>`;
+}
+
 async function loadInbox() {
   const reels = await api("/api/reels");
   if (!reels.length) {
@@ -335,13 +352,13 @@ async function loadInbox() {
     if (r.job_status === "failed") tag = `<span class="tag failed">Could not process</span>`;
     else if (r.job_status !== "done") tag = `<span class="tag waiting">Being sorted</span>`;
     else if (r.status === "unsorted") tag = `<span class="tag unsorted">Not sorted</span>`;
-    else tag = `<span class="tag">${esc(TYPES[r.type] || r.type)}</span>`;
+    else tag = `<span class="tag type-${esc(r.type)}">${esc(TYPES[r.type] || r.type)}</span>`;
     const options = Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${k === r.type && r.status === "sorted" ? "selected" : ""}>${v}</option>`).join("");
     return `<li class="reel">
       <img src="/thumb/${esc(r.shortcode)}.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
       <div>
-        <p>${tag}</p>
-        <p>${esc(r.summary || (r.job_status === "failed" ? r.error : "") || r.shortcode)}</p>
+        <p class="summary">${esc(r.summary || (r.job_status === "failed" ? r.error : "") || r.shortcode)}</p>
+        ${path(r, tag)}
         <div class="row">
           ${r.job_status === "done" ? `<label class="source" for="t-${r.reel_id}">File as</label>
             <select id="t-${r.reel_id}" data-id="${r.reel_id}">${r.status === "unsorted" ? `<option value="" selected disabled>Choose a type</option>` : ""}${options}</select>` : ""}

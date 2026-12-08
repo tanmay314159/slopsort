@@ -6,22 +6,22 @@
   <title>slopsort</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header class="top">
+  <header class="top"><div class="bar">
     <a class="brand" href="#map" aria-label="slopsort home">slop<span>sort</span></a>
     <nav class="holes" aria-label="Sections">
-      <a href="#map" data-tab="map">Map <b data-count="places"></b></a>
-      <a href="#events" data-tab="events">Events <b data-count="events"></b></a>
-      <a href="#recipes" data-tab="recipes">Recipes <b data-count="recipes"></b></a>
-      <a href="#watch" data-tab="watch">Watchlist <b data-count="watch"></b></a>
-      <a href="#inbox" data-tab="inbox">Inbox <b data-count="inbox"></b></a>
+      <a href="#map" data-tab="map" class="t-map">Map <b data-count="places"></b></a>
+      <a href="#events" data-tab="events" class="t-events">Events <b data-count="events"></b></a>
+      <a href="#recipes" data-tab="recipes" class="t-recipes">Recipes <b data-count="recipes"></b></a>
+      <a href="#watch" data-tab="watch" class="t-watch">Watchlist <b data-count="watch"></b></a>
+      <a href="#inbox" data-tab="inbox" class="t-inbox">Inbox <b data-count="inbox"></b></a>
     </nav>
     <p class="queue" id="queue" hidden></p>
-  </header>
+  </div></header>
 
   <main>
     <section id="tab-map" class="tab tab-map" hidden>
@@ -45,14 +45,14 @@
           <div><dt><i class="pin food"></i></dt><dd>Food and drink</dd></div>
           <div><dt><i class="pin sight"></i></dt><dd>Sights and nature</dd></div>
           <div><dt><i class="pin town"></i></dt><dd>Towns and cities</dd></div>
-          <div><dt><i class="pin approx"></i></dt><dd>Exact spot not found, shown near its city</dd></div>
+          <div><dt><i class="pin approx"></i></dt><dd>Near its city (exact spot not found)</dd></div>
         </dl>
       </div>
     </section>
 
     <section id="tab-events" class="tab column" hidden>
       <div class="head">
-        <h1>Events</h1>
+        <h1>Events <b class="sticker events" data-count="events"></b></h1>
         <a class="button" id="subscribe" href="/calendar.ics">Subscribe in your calendar</a>
       </div>
       <p class="hint">Subscribing keeps your phone's calendar in step: new events from reels appear on their own.</p>
@@ -60,7 +60,7 @@
     </section>
 
     <section id="tab-recipes" class="tab column" hidden>
-      <div class="head"><h1>Recipes</h1></div>
+      <div class="head"><h1>Recipes <b class="sticker recipes" data-count="recipes"></b></h1></div>
       <div id="recipe-list"></div>
       <section class="shopping" id="shopping" hidden>
         <div class="head">
@@ -72,14 +72,14 @@
     </section>
 
     <section id="tab-watch" class="tab column" hidden>
-      <div class="head"><h1>Watchlist</h1></div>
+      <div class="head"><h1>Watchlist <b class="sticker watch" data-count="watch"></b></h1></div>
       <ul id="watch-list" class="checklist"></ul>
     </section>
 
     <section id="tab-inbox" class="tab column" hidden>
-      <div class="head"><h1>Inbox</h1></div>
-      <p class="hint">Reels that could not be sorted, failed downloads, and everything you have shared, newest first.
-        Change a type if it was filed in the wrong place.</p>
+      <div class="head"><h1>Inbox <b class="sticker inbox" data-count="inbox"></b></h1></div>
+      <p class="hint">Every reel you have shared, with the steps it took to get sorted. Reels that got stuck come first.
+        If one was filed in the wrong place, change its type.</p>
       <ol id="reel-list" class="reels"></ol>
     </section>
   </main>

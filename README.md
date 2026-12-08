@@ -12,6 +12,8 @@ Send an Instagram reel to a Telegram bot and get back something you can use:
 
 It's a personal tool that runs on your own machine and uses only free services. Most reels it handles are in Hindi, English or Hinglish.
 
+![Map of saved places, labelled by region](docs/screenshots/map.png)
+
 ## How it works
 
 Each reel stops at the cheapest step that gives a good enough answer:
@@ -68,7 +70,13 @@ The web UI has five tabs:
 - **Events:** upcoming events, with a calendar subscription link.
 - **Recipes:** ingredients and steps, and a shopping list.
 - **Watchlist:** recommendations, with a watched checkbox.
-- **Inbox:** failed and unsorted reels, where you can change the type or try again.
+- **Inbox:** every reel with the steps it took to get sorted. Failed and unsorted reels come first; change the type or try again from here.
+
+| Zoomed into one city | Recipe and shopping list |
+|---|---|
+| ![Places in Gangtok on the map](docs/screenshots/map-gangtok.png) | ![An open recipe with its shopping list](docs/screenshots/recipes.png) |
+| **Inbox** | **On a phone** |
+| ![Inbox with the steps each reel took](docs/screenshots/inbox.png) | <img src="docs/screenshots/mobile.png" alt="The map on a phone" width="280"> |
 
 To use it from your phone, run `python slopsort.py web --host 0.0.0.0` and open the laptop's address over [Tailscale](https://tailscale.com). There is no login, so don't expose it on a public network.
 
