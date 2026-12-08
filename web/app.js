@@ -2,7 +2,7 @@
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const TYPES = { recipe: "Recipe", places: "Places", itinerary: "Itinerary", event: "Event", watch: "Watchlist", meme: "Meme", other: "Other" };
+const TYPES = { recipe: "Recipe", places: "Places", itinerary: "Itinerary", event: "Event", watch: "Watchlist", info: "Notes", meme: "Meme", other: "Other" };
 
 async function api(path, options = {}) {
   const resp = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
@@ -30,12 +30,12 @@ function sourceLink(r) {
 
 const loaded = {};
 function show(tab) {
-  if (!["map", "events", "recipes", "watch", "inbox"].includes(tab)) tab = "map";
+  if (!["map", "events", "recipes", "watch", "notes", "inbox"].includes(tab)) tab = "map";
   document.querySelectorAll(".tab").forEach((s) => { s.hidden = s.id !== `tab-${tab}`; });
   document.querySelectorAll(".holes a").forEach((a) => {
     if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
-  const loaders = { map: loadMap, events: loadEvents, recipes: loadRecipes, watch: loadWatch, inbox: loadInbox };
+  const loaders = { map: loadMap, events: loadEvents, recipes: loadRecipes, watch: loadWatch, notes: loadNotes, inbox: loadInbox };
   if (!loaded[tab]) { loaded[tab] = true; loaders[tab]().catch((e) => toast(`Could not load: ${e.message}`)); }
   if (tab === "map" && map) setTimeout(() => map.invalidateSize(), 0);
 }
@@ -43,7 +43,7 @@ window.addEventListener("hashchange", () => show(location.hash.slice(1)));
 
 async function loadSummary() {
   const s = await api("/api/summary");
-  for (const [key, value] of Object.entries({ places: s.places, events: s.events, recipes: s.recipes, watch: s.watch, inbox: s.inbox })) {
+  for (const [key, value] of Object.entries({ places: s.places, events: s.events, recipes: s.recipes, watch: s.watch, notes: s.notes, inbox: s.inbox })) {
     document.querySelectorAll(`[data-count="${key}"]`).forEach((el) => { el.textContent = value || ""; });
   }
   const q = $("#queue");
@@ -324,6 +324,57 @@ async function loadWatch() {
   }));
 }
 
+/* ---------- notes ---------- */
+
+let notes = [], noteTopic = "";
+const topicOf = (n) => (n.topic || "").trim().toLowerCase();
+
+async function loadNotes() {
+  notes = await api("/api/notes");
+  const label = {};  // lower-case key -> topic as first written ("AI tools")
+  notes.forEach((n) => { if (topicOf(n)) label[topicOf(n)] ??= n.topic.trim(); });
+  const topics = Object.keys(label).sort();
+  $("#note-topics").innerHTML = topics.length > 1
+    ? [["", "All"], ...topics.map((t) => [t, label[t]])].map(([value, label]) =>
+        `<button type="button" class="topic" data-topic="${esc(value)}" aria-pressed="${value === noteTopic}">${esc(label)}</button>`).join("")
+    : "";
+  document.querySelectorAll("#note-topics .topic").forEach((b) => b.addEventListener("click", () => {
+    noteTopic = b.dataset.topic;
+    document.querySelectorAll("#note-topics .topic").forEach((x) => x.setAttribute("aria-pressed", x === b));
+    drawNotes();
+  }));
+  $(".note-tools").hidden = !notes.length;
+  drawNotes();
+}
+
+function drawNotes() {
+  if (!notes.length) {
+    $("#note-list").innerHTML = `<div class="empty"><strong>No notes yet.</strong>
+      Share a reel with tips, tools or facts you want to keep, and its points are written out here.</div>`;
+    return;
+  }
+  const q = $("#note-search").value.trim().toLowerCase();
+  const shown = notes.filter((n) => (!noteTopic || topicOf(n) === noteTopic) &&
+    (!q || [n.title, n.topic, ...n.points, ...n.resources.map((r) => `${r.name} ${r.note || ""}`)].join(" ").toLowerCase().includes(q)));
+  if (!shown.length) {
+    $("#note-list").innerHTML = `<div class="empty"><strong>No notes match.</strong>Try another word, or pick All.</div>`;
+    return;
+  }
+  $("#note-list").innerHTML = shown.map((n) => `
+    <article class="note">
+      ${n.topic ? `<span class="topic-tag">${esc(n.topic)}</span>` : ""}
+      <h2>${esc(n.title)}</h2>
+      ${n.points.length ? `<ul class="points">${n.points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+      ${n.resources.length ? `<h3>Mentioned</h3><ul class="resources">${n.resources.map((r) => {
+        const url = /^https?:\/\//.test(r.url || "") ? r.url : null;
+        const title = r.note ? ` title="${esc(r.note)}"` : "";
+        return `<li${title}>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : esc(r.name)}</li>`;
+      }).join("")}</ul>` : ""}
+      <p>${sourceLink(n)}</p>
+    </article>`).join("");
+}
+$("#note-search").addEventListener("input", () => drawNotes());
+
 /* ---------- inbox ---------- */
 
 // The steps a reel went through, cheapest first, ending in what it became (see PLAN.md: the cascade).
@@ -370,7 +421,10 @@ async function loadInbox() {
   }).join("");
   document.querySelectorAll("#reel-list select").forEach((s) => s.addEventListener("change", async () => {
     try {
+      s.disabled = true;
+      toast(`Filing as ${TYPES[s.value]}…`);
       await api(`/api/reels/${s.dataset.id}/type`, { method: "POST", body: JSON.stringify({ type: s.value }) });
+      s.disabled = false;
       toast(`Filed as ${TYPES[s.value]}`);
       Object.keys(loaded).forEach((k) => { if (k !== "inbox") loaded[k] = false; });
       loadSummary();

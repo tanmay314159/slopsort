@@ -17,7 +17,7 @@ import handlers
 
 ROOT = Path(__file__).resolve().parent
 DOWNLOADS = ROOT / "downloads"
-TYPES = ["itinerary", "places", "event", "watch", "recipe", "meme", "other"]
+TYPES = ["itinerary", "places", "event", "watch", "recipe", "info", "meme", "other"]
 
 app = FastAPI(title="slopsort", docs_url=None, redoc_url=None)
 
@@ -39,6 +39,7 @@ def summary():
         "events": rows("SELECT COUNT(*) AS n FROM events")[0]["n"],
         "recipes": rows("SELECT COUNT(*) AS n FROM recipes")[0]["n"],
         "watch": rows("SELECT COUNT(*) AS n FROM watchlist WHERE watched = 0")[0]["n"],
+        "notes": rows("SELECT COUNT(*) AS n FROM notes")[0]["n"],
         "inbox": rows("SELECT COUNT(*) AS n FROM items WHERE status = 'unsorted'")[0]["n"]
                  + rows("SELECT COUNT(*) AS n FROM jobs WHERE status = 'failed'")[0]["n"],
         "queue": rows("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('pending', 'processing')")[0]["n"],
@@ -81,6 +82,18 @@ def watchlist():
            ORDER BY w.watched, w.id DESC""")
 
 
+@app.get("/api/notes")
+def notes():
+    out = rows(
+        """SELECT n.*, r.shortcode, r.url, r.owner, i.summary FROM notes n
+           JOIN reels r ON r.id = n.reel_id LEFT JOIN items i ON i.reel_id = n.reel_id
+           ORDER BY n.id DESC""")
+    for n in out:
+        n["points"] = json.loads(n["points"] or "[]")
+        n["resources"] = json.loads(n["resources"] or "[]")
+    return out
+
+
 class Watched(BaseModel):
     watched: bool
 
@@ -120,8 +133,7 @@ def change_type(reel_id: int, body: TypeChange):
     try:
         if not conn.execute("SELECT 1 FROM reels WHERE id = ?", (reel_id,)).fetchone():
             raise HTTPException(404, "No such reel")
-        db.set_type(conn, reel_id, body.type)
-        handlers.apply(conn, reel_id)
+        handlers.refile(conn, reel_id, body.type)
     finally:
         conn.close()
     return {"ok": True}

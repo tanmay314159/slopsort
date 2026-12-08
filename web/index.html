@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>slopsort</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&display=swap" rel="stylesheet">
@@ -18,6 +20,7 @@
       <a href="#events" data-tab="events" class="t-events">Events <b data-count="events"></b></a>
       <a href="#recipes" data-tab="recipes" class="t-recipes">Recipes <b data-count="recipes"></b></a>
       <a href="#watch" data-tab="watch" class="t-watch">Watchlist <b data-count="watch"></b></a>
+      <a href="#notes" data-tab="notes" class="t-notes">Notes <b data-count="notes"></b></a>
       <a href="#inbox" data-tab="inbox" class="t-inbox">Inbox <b data-count="inbox"></b></a>
     </nav>
     <p class="queue" id="queue" hidden></p>
@@ -74,6 +77,17 @@
     <section id="tab-watch" class="tab column" hidden>
       <div class="head"><h1>Watchlist <b class="sticker watch" data-count="watch"></b></h1></div>
       <ul id="watch-list" class="checklist"></ul>
+    </section>
+
+    <section id="tab-notes" class="tab column" hidden>
+      <div class="head"><h1>Notes <b class="sticker notes" data-count="notes"></b></h1></div>
+      <p class="hint">Tips, tools and facts from reels, written out so you don't have to watch them again.</p>
+      <div class="note-tools">
+        <label for="note-search">Search notes</label>
+        <input id="note-search" type="search" autocomplete="off">
+        <div id="note-topics" class="topics" role="group" aria-label="Topics"></div>
+      </div>
+      <div id="note-list" class="notes"></div>
     </section>
 
     <section id="tab-inbox" class="tab column" hidden>

@@ -42,7 +42,7 @@ Every reel records which tier resolved it, so thresholds can be tuned after 20�
 | `hosted.py` | Groq requests: waits out 429s, raises `RateLimited` so the worker requeues | — |
 | `slopsort.py` | CLI: `add <url>…` / `add -f file`, `list`, `show <shortcode>`, `retry`, `work [--once]` | — |
 | `bot.py` | Telegram long-polling bot + worker thread: queue shared links, reply with a summary card, change-type buttons, `/queue`, `/recent`; only `TELEGRAM_ALLOWED_USERS` | — |
-| `handlers.py` | places → geocoded `places` rows; event → `events` + `exports/events/*.ics` and `exports/calendar.ics`; recipe → `recipes`; watch → `watchlist`; meme → `exports/stickers/*.webp` | tables + exports |
+| `handlers.py` | places → geocoded `places` rows; event → `events` + `exports/events/*.ics` and `exports/calendar.ics`; recipe → `recipes`; watch → `watchlist`; info → `notes`; meme → `exports/stickers/*.webp` | tables + exports |
 
 ### Decision rules (code, not model confidence)
 
@@ -118,6 +118,13 @@ Keys live in `.env` (git-ignored), loaded by `config.py`.
 - Events: dated list, `webcal://` subscription to `/calendar.ics`.
 - Recipes: expandable rows, shopping list kept in the browser (localStorage).
 - Inbox: failed and unsorted reels first; change type or retry from there.
+- Notes: `info` reels (tips, tools, facts) as title, topic, points and named resources; search and topic filters.
+
+### Manual type change
+
+Changing a type (bot buttons or web inbox) runs one text-only judge call with the type fixed
+(`classify.extract_as`), stores the new fields, removes the reel from its old type's table and runs the
+new handler. If that call fails (rate limit), the type still changes and the old fields stay.
 
 ## Test set
 

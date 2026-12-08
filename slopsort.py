@@ -8,11 +8,13 @@
   python slopsort.py work [--once]            run the worker (--once: stop when the queue is empty)
   python slopsort.py bot                      run the Telegram bot together with the worker
   python slopsort.py handle [shortcode]       (re)run type handlers: geocode, calendar, sticker (default: all)
+  python slopsort.py resort [shortcode ...]   sort reels again (default: every reel filed as other or unsorted)
   python slopsort.py web [--host 0.0.0.0]     local web UI on port 8321 (map, events, recipes, watchlist, inbox)
 """
 import json
 import re
 import sys
+from pathlib import Path
 
 import db
 from fetch_reel import URL_PATTERN, get_shortcode
@@ -84,6 +86,25 @@ def cmd_handle(conn, args):
         print(f"{row['shortcode']:<14} {row['type']:<10} {handlers.apply(conn, row['id'])}")
 
 
+def cmd_resort(conn, args):
+    """Run the cascade again on downloaded reels, e.g. after a new type was added. Reuses transcripts."""
+    import handlers
+    from pipeline import process
+    sql = """SELECT r.id, r.shortcode, r.folder FROM reels r JOIN items i ON i.reel_id = r.id"""
+    if args:
+        rows = conn.execute(sql + f" WHERE r.shortcode IN ({','.join('?' * len(args))})", args).fetchall()
+    else:
+        rows = conn.execute(sql + " WHERE i.type = 'other' OR i.status = 'unsorted'").fetchall()
+    for row in rows:
+        folder = Path(row["folder"] or Path(__file__).resolve().parent / "downloads" / row["shortcode"])
+        result = process(folder)
+        db.save_item(conn, row["id"], result)
+        out = handlers.apply(conn, row["id"])
+        print(f"{row['shortcode']:<14} {result['type']:<9} {result['status']:<8} {out}")
+    if not rows:
+        print("nothing to sort again")
+
+
 def main():
     if len(sys.argv) < 2 or sys.argv[1] in {"-h", "--help", "help"}:
         sys.exit(__doc__)
@@ -113,7 +134,7 @@ def main():
         host = args[args.index("--host") + 1] if "--host" in args else "127.0.0.1"
         web.serve(host=host)
         return
-    commands = {"add": cmd_add, "list": cmd_list, "show": cmd_show, "retry": cmd_retry, "handle": cmd_handle}
+    commands = {"add": cmd_add, "list": cmd_list, "show": cmd_show, "retry": cmd_retry, "handle": cmd_handle, "resort": cmd_resort}
     if cmd not in commands:
         sys.exit(__doc__)
     conn = db.connect()

@@ -30,7 +30,7 @@ VISION_FRAMES = int(os.getenv("VISION_FRAMES", "4"))  # tiled into one 2x2 colla
 MIN_INGREDIENTS = 3
 MAX_TRANSCRIPT_CHARS = 6000
 
-TYPES = ["itinerary", "places", "event", "watch", "recipe", "meme", "other"]
+TYPES = ["itinerary", "places", "event", "watch", "recipe", "info", "meme", "other"]
 
 SCHEMA = {
     "type": "object",
@@ -70,6 +70,20 @@ SCHEMA = {
                 "year": {"type": ["integer", "null"]},
                 "kind": {"type": ["string", "null"]},
                 "recommended_by": {"type": ["string", "null"]},
+                "topic": {"type": ["string", "null"]},
+                "points": {"type": "array", "items": {"type": "string"}},
+                "resources": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "url": {"type": ["string", "null"]},
+                            "note": {"type": ["string", "null"]},
+                        },
+                        "required": ["name"],
+                    },
+                },
             },
         },
     },
@@ -87,8 +101,13 @@ Types:
   event_time (HH:MM, 24h) if said, venue (include the city), ticket_sale_date (YYYY-MM-DD) if said
 - watch: a movie or show recommendation. fields: title, year, kind (movie/series/documentary), recommended_by
 - recipe: a dish being cooked. fields: title, ingredients (with quantities if said), steps, time_minutes
+- info: information worth keeping that is none of the above: tips, facts, how-tos, tools and apps,
+  websites, money, health, study or career advice, news, lists. fields: title (short and descriptive),
+  topic (a broad area in one or two words, so similar notes group together: e.g. "AI tools",
+  "money", "fitness", "study", "career", "tech"), points (the information
+  itself), resources (each tool, app, website, book or account named: name, url if shown, note on what it is for)
 - meme: humour or a reaction clip with no other practical use
-- other: none of the above, or not enough information to tell
+- other: nothing worth keeping (a vlog, an ad, a random clip), or not enough information to tell
 
 Rules:
 - The transcript is automatic speech recognition and may be noisy or partly wrong. It may be in Hindi,
@@ -99,6 +118,9 @@ Rules:
   Leave a field null or empty if it is not there.
 - Tips must keep the concrete details: routes and transport options (e.g. "train to Gorakhpur, then bus"),
   prices and budgets, timings, permits, what to order. One tip per distinct piece of advice.
+- Points (info) must stand on their own when read months later: one idea each, with the concrete
+  details kept (names, numbers, commands, settings, steps, prices). Don't write "the video explains X":
+  write X.
 - Ignore self-promotion ("follow us", "save this", "link in bio", giveaways): it is not a tip or a field.
 - confidence is 0 to 1: how sure you are about the type.
 - summary is one short sentence describing the reel.
@@ -111,6 +133,7 @@ REQUIRED = {
     "places": ["places"],
     "itinerary": ["places"],
     "watch": ["title"],
+    "info": ["title", "points"],
     "meme": [],
 }
 
@@ -287,6 +310,17 @@ def decide(result, raw, has_frames=False):
     if kind == "recipe" and len(fields.get("ingredients") or []) < MIN_INGREDIENTS:
         return "escalate", [f"fewer than {MIN_INGREDIENTS} ingredients"]
     return "accept", []
+
+
+def extract_as(folder, kind):
+    """The user chose the type: extract that type's fields from the text (and on-screen text, if read)."""
+    if kind not in TYPES:
+        raise ValueError(f"unknown type {kind!r}")
+    bundle, _ = build_bundle(folder, include_ocr=True)
+    bundle += f"\n\nThe user has filed this reel as type '{kind}'. Use that type and extract its fields."
+    result, backend = judge(bundle)
+    result["type"] = kind
+    return result, backend
 
 
 def classify_folder(folder, tier=1):

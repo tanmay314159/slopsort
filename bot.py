@@ -33,6 +33,7 @@ TYPES = {
     "itinerary": "🗺️ Itinerary",
     "event": "🎫 Event",
     "watch": "🎬 Watchlist",
+    "info": "📝 Note",
     "meme": "😂 Meme",
     "other": "📥 Other",
 }
@@ -113,6 +114,11 @@ def bullet_list(items, limit=8):
     return "\n".join(f"• {i}" for i in items[:limit]) + more
 
 
+CARD_SQL = """SELECT j.status AS job_status, j.error, r.id AS reel_id, r.shortcode, i.type, i.status, i.summary, i.fields
+              FROM reels r JOIN jobs j ON j.id = (SELECT MAX(id) FROM jobs WHERE reel_id = r.id)
+              LEFT JOIN items i ON i.reel_id = r.id WHERE r.id = ?"""
+
+
 def card(row, conn=None):
     """Summary text for a finished job."""
     if row["job_status"] == "failed":
@@ -152,7 +158,15 @@ def card(row, conn=None):
                      + (f" · {esc(f['kind'])}" if f.get("kind") else ""))
         if f.get("recommended_by"):
             lines.append(f"Recommended by {esc(f['recommended_by'])}")
-    if row["summary"] and kind not in ("recipe",):
+    elif kind == "info":
+        lines.append(f"<b>{esc(f.get('title'))}</b>" + (f" · {esc(f['topic'])}" if f.get("topic") else ""))
+        points = f.get("points") or []
+        if points:
+            lines.append(bullet_list(points))
+        names = [r["name"] for r in f.get("resources") or [] if r.get("name")]
+        if names:
+            lines.append("🔗 " + esc(", ".join(names)))
+    if row["summary"] and kind not in ("recipe", "info"):
         lines.append(f"<i>{esc(row['summary'])}</i>")
     return "\n".join(l for l in lines if l)
 
@@ -236,23 +250,18 @@ def handle_callback(conn, cb):
         api("answerCallbackQuery", callback_query_id=cb["id"])
     elif action == "t":  # set the type
         kind = rest[0]
-        db.set_type(conn, reel_id, kind)
-        try:  # e.g. "meme" makes the sticker; fields from another type are not re-extracted
+        api("answerCallbackQuery", callback_query_id=cb["id"], text=f"Filing as {kind}…")
+        try:  # re-extracts that type's fields, then makes the sticker / pins / note
             import handlers
-            if kind == "meme":
-                folder = handlers.ROOT / "downloads" / conn.execute(
-                    "SELECT shortcode FROM reels WHERE id = ?", (reel_id,)).fetchone()["shortcode"]
-                if not (folder / "frames.json").exists():
-                    from frames import sample_folder
-                    sample_folder(folder)
-            handlers.apply(conn, reel_id)
+            handlers.refile(conn, reel_id, kind)
             send_extras(conn, msg["chat"]["id"], reel_id)
         except Exception as e:
+            db.set_type(conn, reel_id, kind)
             log(f"handler after manual type change failed: {e}")
+        row = conn.execute(CARD_SQL, (reel_id,)).fetchone()
+        text = (card(row, conn) if row else f"<b>{TYPES.get(kind, kind)}</b>") + "\n<i>Type set by you.</i>"
         api("editMessageText", chat_id=msg["chat"]["id"], message_id=msg["message_id"], parse_mode="HTML",
-            text=f"<b>{TYPES.get(kind, kind)}</b>\n<i>Type set by you.</i>",
-            reply_markup={"inline_keyboard": change_button(reel_id)})
-        api("answerCallbackQuery", callback_query_id=cb["id"], text=f"Saved as {kind}")
+            text=text, reply_markup={"inline_keyboard": change_button(reel_id)})
         log(f"reel {reel_id} set to {kind} by user")
 
 

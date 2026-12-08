@@ -10,7 +10,7 @@
   --violet: #90a8ed;  /* events */
   --yellow: #ffc900;  /* recipes, food pins */
   --coral: #ff7051;   /* watchlist */
-  --teal: #23a094;    /* sights pins, memes */
+  --teal: #23a094;    /* notes, sights pins */
   --danger: #dc341e;
   --radius-s: 8px;
   --radius-m: 16px;
@@ -67,6 +67,7 @@ li::marker { font-variant-numeric: normal; }
 .t-events b { background: var(--violet); }
 .t-recipes b { background: var(--yellow); }
 .t-watch b { background: var(--coral); }
+.t-notes b { background: var(--teal); }
 .t-inbox b { background: var(--white); }
 .queue {
   margin: 0 0 0 auto; padding: 0 16px; height: 44px; display: flex; align-items: center;
@@ -161,6 +162,7 @@ select {
 .sticker.events { background: var(--violet); }
 .sticker.recipes { background: var(--yellow); }
 .sticker.watch { background: var(--coral); }
+.sticker.notes { background: var(--teal); }
 .sticker.inbox { background: var(--white); }
 .hint { font-size: 1.1875rem; color: var(--ink-soft); max-width: 56ch; margin: 16px 0 32px; }
 .head + #recipe-list, .head + #watch-list { margin-top: 32px; }
@@ -243,6 +245,42 @@ a.source:hover { color: var(--ink); }
 .checklist li:has(input:checked) { background: var(--paper); }
 .checklist .source { display: block; }
 
+/* notes: the information itself, ready to reread */
+.note-tools { display: grid; grid-template-columns: auto 1fr; gap: 12px 14px; align-items: center; margin-bottom: 24px; }
+.note-tools[hidden] { display: none; }
+.note-tools label { font-size: 0.9375rem; }
+.note-tools input {
+  font: inherit; height: 48px; padding: 0 18px; border: 1px solid var(--ink); border-radius: 999px; background: var(--white);
+}
+.topics { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.topics:empty { display: none; }
+.topic {
+  height: 36px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 999px; background: var(--white);
+  font: inherit; font-size: 0.9375rem; color: var(--ink); cursor: pointer;
+}
+.topic:hover { background: var(--paper); }
+.topic[aria-pressed="true"] { background: var(--ink); color: var(--white); }
+.notes { display: grid; gap: 16px; }
+.note { padding: 24px 28px; background: var(--white); border: 1px solid var(--ink); border-radius: var(--radius-l); }
+.note .topic-tag {
+  display: inline-flex; align-items: center; height: 26px; padding: 0 10px; margin-bottom: 12px; border-radius: 999px;
+  background: var(--teal); border: 1px solid var(--ink); font-size: 0.8125rem; font-weight: 700;
+}
+.note h2 { font-size: 1.75rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
+.note .points { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.note .points li { position: relative; padding-left: 22px; }
+.note .points li::before {
+  content: ""; position: absolute; left: 2px; top: 0.55em; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--teal); border: 1px solid var(--ink);
+}
+.note h3 { margin: 22px 0 8px; font-size: 0.9375rem; }
+.note .resources { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
+.note .resources li {
+  display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border-radius: 999px;
+  background: var(--paper); font-size: 0.9375rem; font-weight: 600;
+}
+.note > p:last-child { margin: 18px 0 0; }
+
 /* inbox: each reel with the road it took */
 .reels { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 .reel { display: grid; grid-template-columns: 64px 1fr; gap: 20px; padding: 14px 20px 16px 14px; }
@@ -267,7 +305,7 @@ a.source:hover { color: var(--ink); }
 .tag.type-event { background: var(--violet); }
 .tag.type-recipe { background: var(--yellow); }
 .tag.type-watch { background: var(--coral); }
-.tag.type-meme { background: var(--teal); }
+.tag.type-info { background: var(--teal); }
 .tag.unsorted { background: var(--white); border-style: dashed; }
 .tag.failed { background: var(--danger); color: var(--white); }
 .tag.waiting { background: var(--white); }

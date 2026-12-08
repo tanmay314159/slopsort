@@ -8,6 +8,7 @@ Send an Instagram reel to a Telegram bot and get back something you can use:
 | concert, release or festival | a calendar file with reminders, plus a feed your phone can subscribe to |
 | recipe | a recipe card and a shopping list |
 | film or show recommendation | a watchlist entry |
+| tips, tools, facts or a how-to | a note with the points written out and the tools it names |
 | meme | a WhatsApp sticker |
 
 It's a personal tool that runs on your own machine and uses only free services. Most reels it handles are in Hindi, English or Hinglish.
@@ -64,12 +65,13 @@ python slopsort.py web        # web UI at http://localhost:8321
 
 Share a reel link with the bot. It replies with its place in the queue, then a summary card once the reel is sorted. If the type is wrong, tap the buttons under the card to change it.
 
-The web UI has five tabs:
+The web UI has six tabs:
 
 - **Map:** every saved place. Filled pins are exact spots; hollow dashed pins were found only to city level.
 - **Events:** upcoming events, with a calendar subscription link.
 - **Recipes:** ingredients and steps, and a shopping list.
 - **Watchlist:** recommendations, with a watched checkbox.
+- **Notes:** information from reels, written out point by point, with search and topic filters.
 - **Inbox:** every reel with the steps it took to get sorted. Failed and unsorted reels come first; change the type or try again from here.
 
 | Zoomed into one city | Recipe and shopping list |
@@ -90,13 +92,14 @@ python slopsort.py show <shortcode>        what a reel was sorted into
 python slopsort.py retry [job_id]          requeue failed jobs
 python slopsort.py work [--once]           run the worker without the bot
 python slopsort.py handle [shortcode]      rerun geocoding, calendar and sticker steps
+python slopsort.py resort [shortcode ...]  sort again (default: reels filed as other or unsorted)
 ```
 
 ## Where things go
 
 | Path | Contents |
 |---|---|
-| `slopsort.db` | SQLite: reels, the job queue, sorted items, places, events, recipes, watchlist |
+| `slopsort.db` | SQLite: reels, the job queue, sorted items, places, events, recipes, watchlist, notes |
 | `downloads/<shortcode>/` | the video, `metadata.json`, `transcript.json`, `frames/`, `ocr.json`, `classification.json` |
 | `exports/calendar.ics` | every event, also served at `/calendar.ics` |
 | `exports/events/` | one `.ics` per event, which the bot also sends you |
@@ -124,7 +127,6 @@ When Groq's free-tier rate limit is hit, the job waits and goes back in the queu
 ## Limitations
 
 - Small cafés are often missing from OpenStreetMap, so they're pinned near the city centre.
-- Changing a reel's type relabels it but doesn't extract that type's fields again.
 - Speech-to-text is unreliable for South Indian languages. Those reels lean on captions, on-screen text and frames.
 - The map needs an internet connection for its tiles.
 

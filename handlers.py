@@ -5,6 +5,7 @@ event              -> events table + .ics calendar file (reminders 1 week and 1 
                       a ticket-sale date becomes its own entry); exports/calendar.ics has all events
 recipe             -> recipes table
 watch              -> watchlist table
+info               -> notes table (title, topic, points, resources)
 meme               -> 512x512 WebP sticker (WhatsApp format, under 100 KB)
 
 Each handler replaces its rows for the reel, so re-running is safe.
@@ -257,6 +258,20 @@ def handle_watch(conn, reel_id, fields):
     return {}
 
 
+def handle_info(conn, reel_id, fields):
+    points = [p for p in fields.get("points") or [] if p]
+    resources = [r for r in fields.get("resources") or [] if r.get("name")]
+    with conn:
+        conn.execute(
+            """INSERT INTO notes (reel_id, title, topic, points, resources) VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT (reel_id) DO UPDATE SET title = excluded.title, topic = excluded.topic,
+                 points = excluded.points, resources = excluded.resources""",
+            (reel_id, fields.get("title") or "Untitled note", fields.get("topic"),
+             json.dumps(points, ensure_ascii=False), json.dumps(resources, ensure_ascii=False)),
+        )
+    return {"points": len(points)}
+
+
 # ---------- meme sticker ----------
 
 def make_sticker(src, dest, size=512, max_bytes=100_000):
@@ -303,6 +318,7 @@ def apply(conn, reel_id, result=None):
     fields = json.loads(item["fields"] or "{}")
     folder = Path(reel["folder"]) if reel["folder"] else ROOT / "downloads" / reel["shortcode"]
     kind = item["type"]
+    clear_other_types(conn, reel_id, kind)
     if kind in ("places", "itinerary"):
         return handle_places(conn, reel_id, fields)
     if kind == "event":
@@ -311,6 +327,41 @@ def apply(conn, reel_id, result=None):
         return handle_recipe(conn, reel_id, fields)
     if kind == "watch":
         return handle_watch(conn, reel_id, fields)
+    if kind == "info":
+        return handle_info(conn, reel_id, fields)
     if kind == "meme":
         return handle_meme(conn, reel_id, folder, reel)
     return {}
+
+
+OUTPUTS = {"places": "places", "itinerary": "places", "event": "events", "recipe": "recipes",
+           "watch": "watchlist", "info": "notes", "meme": "stickers"}
+
+
+def clear_other_types(conn, reel_id, kind):
+    """A reel refiled as another type leaves the old type's list (a recipe refiled as a note is no recipe)."""
+    removed_event = False
+    with conn:
+        for table in set(OUTPUTS.values()) - {OUTPUTS.get(kind)}:
+            n = conn.execute(f"DELETE FROM {table} WHERE reel_id = ?", (reel_id,)).rowcount
+            removed_event |= table == "events" and n > 0
+    if removed_event:
+        write_full_calendar(conn)
+
+
+def refile(conn, reel_id, kind):
+    """Manual type change: set the type, extract that type's fields from the reel, run its handler."""
+    import classify
+    db.set_type(conn, reel_id, kind)
+    reel = conn.execute("SELECT shortcode, folder FROM reels WHERE id = ?", (reel_id,)).fetchone()
+    folder = Path(reel["folder"]) if reel["folder"] else ROOT / "downloads" / reel["shortcode"]
+    if kind == "meme" and not (folder / "frames.json").exists():
+        from frames import sample_folder
+        sample_folder(folder)
+    if kind not in ("meme", "other") and (folder / "metadata.json").exists():
+        try:
+            result, backend = classify.extract_as(folder, kind)
+            db.set_fields(conn, reel_id, result.get("fields"), result.get("summary"), f"manual+{backend}")
+        except Exception as e:  # keep the chosen type even if extraction fails (e.g. rate limited)
+            log(f"could not extract {kind} fields for reel {reel_id}: {e}")
+    return apply(conn, reel_id)

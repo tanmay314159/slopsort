@@ -105,6 +105,15 @@ CREATE TABLE IF NOT EXISTS watchlist (
     watched        INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS notes (
+    id         INTEGER PRIMARY KEY,
+    reel_id    INTEGER NOT NULL UNIQUE REFERENCES reels(id),
+    title      TEXT NOT NULL,
+    topic      TEXT,
+    points     TEXT,                 -- JSON list
+    resources  TEXT                  -- JSON list of {name, url, note}
+);
+
 CREATE TABLE IF NOT EXISTS stickers (
     id       INTEGER PRIMARY KEY,
     reel_id  INTEGER NOT NULL UNIQUE REFERENCES reels(id),
@@ -314,6 +323,16 @@ def set_type(conn, reel_id, kind):
                 "VALUES (?, ?, 'sorted', 'manual', ?, ?)",
                 (reel_id, kind, now(), now()),
             )
+
+
+def set_fields(conn, reel_id, fields, summary=None, backend=None):
+    """Fields re-extracted after a manual type change."""
+    with conn:
+        conn.execute(
+            "UPDATE items SET fields = ?, summary = COALESCE(?, summary), backend = COALESCE(?, backend), "
+            "updated_at = ? WHERE reel_id = ?",
+            (json.dumps(fields or {}, ensure_ascii=False), summary, backend, now(), reel_id),
+        )
 
 
 def counts(conn):
