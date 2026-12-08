@@ -69,6 +69,7 @@ li::marker { font-variant-numeric: normal; }
 .t-watch b { background: var(--coral); }
 .t-notes b { background: var(--teal); }
 .t-inbox b { background: var(--white); }
+.menu-toggle { display: none; }
 .queue {
   margin: 0 0 0 auto; padding: 0 16px; height: 44px; display: flex; align-items: center;
   border-radius: 999px; background: var(--paper); font-size: 0.9375rem; white-space: nowrap;
@@ -345,7 +346,22 @@ a.source:hover { color: var(--ink); }
   .top { padding: 8px; }
   .bar { height: 56px; gap: 8px; padding: 0 6px 0 16px; }
   .brand { font-size: 1.25rem; }
-  .holes a { height: 40px; padding: 0 12px; }
+  .bar { position: relative; }
+  .menu-toggle {
+    display: inline-flex; align-items: center; gap: 8px; margin-left: auto; height: 40px; padding: 0 14px 0 16px;
+    border: 1px solid var(--ink); border-radius: 999px; background: var(--ink); color: var(--white);
+    font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .menu-toggle svg { transition: transform 0.15s ease; }
+  .menu-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+  /* the sections drop down as a card under the bar */
+  .holes {
+    display: none; position: absolute; top: calc(100% + 8px); left: 0; right: 0;
+    flex-direction: column; gap: 2px; padding: 8px;
+    background: var(--white); border: 1px solid var(--ink); border-radius: 24px; box-shadow: var(--shadow);
+  }
+  .holes.open { display: flex; }
+  .holes a { height: 52px; padding: 0 16px; justify-content: space-between; font-size: 1.0625rem; border-radius: 16px; }
   .queue { display: none; }
   .tab-map { display: flex; flex-direction: column-reverse; height: auto; padding: 0 8px 8px; gap: 8px; }
   .map-wrap { height: 55vh; flex: none; }

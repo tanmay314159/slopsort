@@ -35,11 +35,26 @@ function show(tab) {
   document.querySelectorAll(".holes a").forEach((a) => {
     if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
+  $("#menu-current").textContent = $(`.holes a[data-tab="${tab}"]`).firstChild.textContent.trim();
+  setMenu(false);
   const loaders = { map: loadMap, events: loadEvents, recipes: loadRecipes, watch: loadWatch, notes: loadNotes, inbox: loadInbox };
   if (!loaded[tab]) { loaded[tab] = true; loaders[tab]().catch((e) => toast(`Could not load: ${e.message}`)); }
   if (tab === "map" && map) setTimeout(() => map.invalidateSize(), 0);
 }
 window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+
+// Small screens: the sections open as a menu from the bar instead of a row you have to swipe.
+function setMenu(open, focus = false) {
+  $("#menu-toggle").setAttribute("aria-expanded", open);
+  $("#sections").classList.toggle("open", open);
+  if (open && focus) $("#sections a[aria-current]")?.focus();
+}
+$("#menu-toggle").addEventListener("click", () => setMenu($("#menu-toggle").getAttribute("aria-expanded") !== "true", true));
+$("#sections").addEventListener("click", (e) => { if (e.target.closest("a")) setMenu(false); });
+document.addEventListener("click", (e) => { if (!e.target.closest(".bar")) setMenu(false); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("#sections").classList.contains("open")) { setMenu(false); $("#menu-toggle").focus(); }
+});
 
 async function loadSummary() {
   const s = await api("/api/summary");
