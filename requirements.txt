@@ -1,3 +1,5 @@
+annotated-doc==0.0.7
+annotated-types==0.8.0
 anyio==4.16.0
 av==19.0.2
 certifi==2026.11.20
@@ -5,6 +7,7 @@ charset-normalizer==3.5.3
 click==8.5.1
 colorlog==6.12.0
 ctranslate2==4.9.1
+fastapi==0.165.2
 faster-whisper==1.2.1
 filelock==4.3.2
 flatbuffers==25.12.19
@@ -23,17 +26,23 @@ nvidia-cudnn-cu12==9.29.0.40
 omegaconf==2.4.0
 onnxruntime==1.32.0
 opencv-python-headless==5.1.0.95
+opentelemetry-api==1.46.1
 packaging==26.4
 pillow==13.0.0
 protobuf==7.36.2
 pyclipper==1.4.0
+pydantic==2.14.4
+pydantic_core==2.50.5
 PyYAML==6.0.4
 rapidocr==3.10.0
 requests==2.34.2
 shapely==2.2.0
 six==1.17.0
+starlette==1.10.0
 tokenizers==0.23.3
 tqdm==4.70.1
 truststore==0.10.5
+typing-inspection==0.4.5
 typing_extensions==4.16.0
 urllib3==2.8.0
+uvicorn==0.55.0

@@ -61,7 +61,7 @@ Every reel records which tier resolved it, so thresholds can be tuned after 20â€
 | 4 | SQLite queue + worker running the cascade | done (`db.py`, `worker.py`, `slopsort.py` CLI) |
 | 5 | Telegram bot (`bot.py`, `slopsort.py bot`) | done (tested with a real reel) |
 | 6 | Handlers (`handlers.py`): places/itinerary geocoding, event .ics, recipe, watchlist, meme sticker | done |
-| 7 | Local web UI (map, calendar, recipes), later a PWA share target over Tailscale | |
+| 7 | Local web UI (`web.py` + `web/`): map, events, recipes + shopping list, watchlist, inbox | done; PWA share target over Tailscale later |
 
 ## Config (env vars)
 
@@ -108,6 +108,16 @@ Keys live in `.env` (git-ignored), loaded by `config.py`.
   "Gurudongmar" in OSM). A match must mention the most specific area known (city, else region), or a
   same-name cafe in another city wins. Otherwise falls back to the city/region centre (`geo_quality`).
 - Small cafes are often missing from OSM, so many food spots land at the city centre.
+
+### Web UI
+
+- `python slopsort.py web` serves http://localhost:8321 (`--host 0.0.0.0` to reach it from the phone over Tailscale).
+- Map: Leaflet on Esri's light grey basemap (CARTO tiles now need a key). Filled pins are exact spots, dashed
+  hollow pins were only found to city level and are fanned out around the city centre. Zoomed out, one label
+  per region (overlaps hidden); zoomed in, every place is labelled. `?area=Gangtok` preselects an area.
+- Events: dated list, `webcal://` subscription to `/calendar.ics`.
+- Recipes: expandable rows, shopping list kept in the browser (localStorage).
+- Inbox: failed and unsorted reels first; change type or retry from there.
 
 ## Test set
 

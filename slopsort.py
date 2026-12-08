@@ -8,6 +8,7 @@
   python slopsort.py work [--once]            run the worker (--once: stop when the queue is empty)
   python slopsort.py bot                      run the Telegram bot together with the worker
   python slopsort.py handle [shortcode]       (re)run type handlers: geocode, calendar, sticker (default: all)
+  python slopsort.py web [--host 0.0.0.0]     local web UI on port 8321 (map, events, recipes, watchlist, inbox)
 """
 import json
 import re
@@ -106,6 +107,11 @@ def main():
         signal.signal(signal.SIGINT, stop)
         signal.signal(signal.SIGTERM, stop)
         bot.run()
+        return
+    if cmd == "web":
+        import web
+        host = args[args.index("--host") + 1] if "--host" in args else "127.0.0.1"
+        web.serve(host=host)
         return
     commands = {"add": cmd_add, "list": cmd_list, "show": cmd_show, "retry": cmd_retry, "handle": cmd_handle}
     if cmd not in commands:

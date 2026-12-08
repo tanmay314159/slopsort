@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>slopsort</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#map" aria-label="slopsort home">slop<span>sort</span></a>
+    <nav class="holes" aria-label="Sections">
+      <a href="#map" data-tab="map">Map <b data-count="places"></b></a>
+      <a href="#events" data-tab="events">Events <b data-count="events"></b></a>
+      <a href="#recipes" data-tab="recipes">Recipes <b data-count="recipes"></b></a>
+      <a href="#watch" data-tab="watch">Watchlist <b data-count="watch"></b></a>
+      <a href="#inbox" data-tab="inbox">Inbox <b data-count="inbox"></b></a>
+    </nav>
+    <p class="queue" id="queue" hidden></p>
+  </header>
+
+  <main>
+    <section id="tab-map" class="tab tab-map" hidden>
+      <aside class="places">
+        <div class="filters">
+          <label for="f-area">Area</label>
+          <select id="f-area"><option value="">Everywhere</option></select>
+          <label for="f-kind">Kind</label>
+          <select id="f-kind">
+            <option value="">Everything</option>
+            <option value="food">Food and drink</option>
+            <option value="sight">Sights and nature</option>
+            <option value="town">Towns and cities</option>
+          </select>
+        </div>
+        <div id="place-list" class="place-list"></div>
+      </aside>
+      <div class="map-wrap">
+        <div id="leaflet-map" class="map" role="region" aria-label="Map of saved places"></div>
+        <dl class="legend">
+          <div><dt><i class="pin food"></i></dt><dd>Food and drink</dd></div>
+          <div><dt><i class="pin sight"></i></dt><dd>Sights and nature</dd></div>
+          <div><dt><i class="pin town"></i></dt><dd>Towns and cities</dd></div>
+          <div><dt><i class="pin approx"></i></dt><dd>Exact spot not found, shown near its city</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section id="tab-events" class="tab column" hidden>
+      <div class="head">
+        <h1>Events</h1>
+        <a class="button" id="subscribe" href="/calendar.ics">Subscribe in your calendar</a>
+      </div>
+      <p class="hint">Subscribing keeps your phone's calendar in step: new events from reels appear on their own.</p>
+      <div id="event-list"></div>
+    </section>
+
+    <section id="tab-recipes" class="tab column" hidden>
+      <div class="head"><h1>Recipes</h1></div>
+      <div id="recipe-list"></div>
+      <section class="shopping" id="shopping" hidden>
+        <div class="head">
+          <h2>Shopping list</h2>
+          <button type="button" class="link" id="clear-shopping">Clear list</button>
+        </div>
+        <ul id="shopping-list"></ul>
+      </section>
+    </section>
+
+    <section id="tab-watch" class="tab column" hidden>
+      <div class="head"><h1>Watchlist</h1></div>
+      <ul id="watch-list" class="checklist"></ul>
+    </section>
+
+    <section id="tab-inbox" class="tab column" hidden>
+      <div class="head"><h1>Inbox</h1></div>
+      <p class="hint">Reels that could not be sorted, failed downloads, and everything you have shared, newest first.
+        Change a type if it was filed in the wrong place.</p>
+      <ol id="reel-list" class="reels"></ol>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,373 @@
+"use strict";
+
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const TYPES = { recipe: "Recipe", places: "Places", itinerary: "Itinerary", event: "Event", watch: "Watchlist", meme: "Meme", other: "Other" };
+
+async function api(path, options = {}) {
+  const resp = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+  if (!resp.ok) {
+    let detail = resp.statusText;
+    try { detail = (await resp.json()).detail || detail; } catch (_) { /* not JSON */ }
+    throw new Error(detail);
+  }
+  return resp.json();
+}
+
+function toast(text) {
+  const el = $("#toast");
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+function sourceLink(r) {
+  return `<a class="source" href="${esc(r.url)}" target="_blank" rel="noopener">Open reel${r.owner ? ` by @${esc(r.owner)}` : ""}</a>`;
+}
+
+/* ---------- routing ---------- */
+
+const loaded = {};
+function show(tab) {
+  if (!["map", "events", "recipes", "watch", "inbox"].includes(tab)) tab = "map";
+  document.querySelectorAll(".tab").forEach((s) => { s.hidden = s.id !== `tab-${tab}`; });
+  document.querySelectorAll(".holes a").forEach((a) => {
+    if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  const loaders = { map: loadMap, events: loadEvents, recipes: loadRecipes, watch: loadWatch, inbox: loadInbox };
+  if (!loaded[tab]) { loaded[tab] = true; loaders[tab]().catch((e) => toast(`Could not load: ${e.message}`)); }
+  if (tab === "map" && map) setTimeout(() => map.invalidateSize(), 0);
+}
+window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+
+async function loadSummary() {
+  const s = await api("/api/summary");
+  for (const [key, value] of Object.entries({ places: s.places, events: s.events, recipes: s.recipes, watch: s.watch, inbox: s.inbox })) {
+    $(`[data-count="${key}"]`).textContent = value || "";
+  }
+  const q = $("#queue");
+  q.hidden = !s.queue;
+  q.textContent = s.queue === 1 ? "1 reel being sorted" : `${s.queue} reels being sorted`;
+}
+
+/* ---------- map ---------- */
+
+let map, places = [], markers = new Map(), areaLabels = [];
+
+const FOOD = /caf[eé]|restaurant|bakery|food|bar\b|dhaba|eatery|sweet|tea|coffee|kitchen|bistro|dessert|street/i;
+const TOWN = /^(city|town|village|capital|hill station|region|state|district)$/i;
+function kindOf(p) {
+  if (FOOD.test(p.category || "")) return "food";
+  if (TOWN.test(p.category || "") || (p.reel_type === "itinerary" && !p.category)) return "town";
+  return "sight";
+}
+const COLORS = { food: "#e3901b", sight: "#2e7d5b", town: "#2949c6" };
+const areaOf = (p) => p.city || p.region || p.country || "Unknown area";
+
+async function loadMap() {
+  places = await api("/api/places");
+  if (!map) {
+    map = L.map("leaflet-map", { zoomControl: true, worldCopyJump: true });
+    // Quiet grey basemap (no API key) so the saved places carry the colour.
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 16,
+      attribution: 'Tiles &copy; Esri, HERE, Garmin, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
+    map.createPane("basemapLabels");  // basemap place names, under our pins
+    map.getPane("basemapLabels").style.zIndex = 350;
+    map.getPane("basemapLabels").style.pointerEvents = "none";
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 16, pane: "basemapLabels",
+    }).addTo(map);
+    map.on("zoomend", updateLabels);
+    $("#f-area").addEventListener("change", drawPlaces);
+    $("#f-kind").addEventListener("change", drawPlaces);
+  }
+
+  // Places only known to city level all sit on the city centre: fan them out so each stays visible.
+  const stacks = {};
+  for (const p of places) {
+    if (p.lat == null) continue;
+    if (p.geo_quality === "exact") { p._lat = p.lat; p._lng = p.lng; continue; }
+    // approximate pins circle their city centre (about 450 m apart), leaving the centre itself free
+    const key = `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`;
+    const i = (stacks[key] = (stacks[key] ?? -1) + 1);
+    const angle = i * 2.4, r = 0.004 * Math.sqrt(i + 1);
+    p._lat = p.lat + r * Math.sin(angle);
+    p._lng = p.lng + r * Math.cos(angle);
+    p._dir = Math.cos(angle) < 0 ? "left" : "right";  // label on the side away from the centre
+  }
+
+  const areas = [...new Set(places.map(areaOf))].sort();
+  const current = $("#f-area").value || new URLSearchParams(location.search).get("area") || "";
+  $("#f-area").innerHTML = `<option value="">Everywhere</option>` + areas.map((a) => `<option ${a === current ? "selected" : ""}>${esc(a)}</option>`).join("");
+  drawPlaces();
+}
+
+function popupHtml(p) {
+  const where = [p.city, p.region, p.country].filter(Boolean).join(", ");
+  return `<h3>${esc(p.name)}</h3>
+    ${p.day ? `<p>Day ${esc(p.day)} of ${esc(p.reel_title || "the trip")}</p>` : ""}
+    ${p.note ? `<p>${esc(p.note)}</p>` : ""}
+    ${p.price ? `<p>Price: ${esc(p.price)}</p>` : ""}
+    ${p.geo_quality !== "exact" ? `<p><em>Exact spot not found. Pinned near ${esc(where || "its area")}.</em></p>` : ""}
+    <p>${sourceLink(p)}</p>`;
+}
+
+function drawPlaces() {
+  const area = $("#f-area").value, kind = $("#f-kind").value;
+  const shown = places.filter((p) => (!area || areaOf(p) === area) && (!kind || kindOf(p) === kind));
+
+  markers.forEach((m) => m.remove());
+  markers.clear();
+  for (const p of shown) {
+    if (p.lat == null) continue;
+    const exact = p.geo_quality === "exact", kindName = kindOf(p);
+    const m = L.circleMarker([p._lat, p._lng], {
+      radius: exact ? 7 : 6,
+      color: exact ? "#ffffff" : "#55627a",
+      weight: 2,
+      dashArray: exact ? null : "3 3",
+      fillColor: exact ? COLORS[kindName] : "#ffffff",
+      fillOpacity: 1,
+    }).addTo(map);
+    m._label = { content: esc(p.name), className: `label${exact ? "" : " approx"}`, dir: p._dir || "right" };
+    m.bindPopup(popupHtml(p), { maxWidth: 280 });
+    m.on("click", () => highlight(p.id));
+    markers.set(p.id, m);
+  }
+
+  // list grouped by area
+  const groups = {};
+  for (const p of shown) (groups[areaOf(p)] ??= []).push(p);
+
+  // zoomed out: one label per region (coarser than the list's cities), which zooms in when clicked
+  const regions = {};
+  for (const p of shown) (regions[p.region || p.country || areaOf(p)] ??= []).push(p);
+  areaLabels.forEach((t) => t.remove());
+  areaLabels = Object.entries(regions).map(([a, ps]) => {
+    const located = ps.filter((p) => p._lat != null);
+    if (!located.length) return null;
+    const lat = located.reduce((s, p) => s + p._lat, 0) / located.length;
+    const lng = located.reduce((s, p) => s + p._lng, 0) / located.length;
+    const t = L.tooltip({ permanent: true, interactive: true, direction: "right", offset: [10, 0], className: "label area-label" })
+      .setLatLng([lat, lng])
+      .setContent(`${esc(a)}<small>${ps.length} ${ps.length === 1 ? "place" : "places"}</small>`);
+    t._bounds = L.latLngBounds(located.map((p) => [p._lat, p._lng]));
+    t._count = ps.length;
+    return t;
+  }).filter(Boolean);
+  $("#place-list").innerHTML = Object.keys(groups).length ? Object.entries(groups).map(([a, ps]) => `
+      <div class="area">${esc(a)}<small>${ps.length} ${ps.length === 1 ? "place" : "places"}</small></div>
+      ${ps.map((p) => `
+        <button type="button" class="place" data-id="${p.id}">
+          <i class="pin ${p.geo_quality === "exact" ? kindOf(p) : "approx"}"></i>
+          <div><strong>${esc(p.name)}</strong><span>${esc(p.note || p.category || "")}</span></div>
+        </button>`).join("")}`).join("")
+    : `<p class="empty" style="padding:20px"><strong>No places here yet.</strong>Share a travel or food reel to the bot and its places are pinned on this map.</p>`;
+
+  document.querySelectorAll(".place").forEach((b) => b.addEventListener("click", () => {
+    const m = markers.get(Number(b.dataset.id));
+    if (m) { map.flyTo(m.getLatLng(), Math.max(map.getZoom(), 14), { duration: 0.6 }); m.openPopup(); }
+    highlight(Number(b.dataset.id));
+  }));
+
+  const pts = [...markers.values()].map((m) => m.getLatLng());
+  if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.25), { maxZoom: 13 });
+  else map.setView([22.5, 80], 4);
+  updateLabels();
+}
+
+// Names are written on the map once zoomed in far enough to read them without overlap;
+// zoomed out, hovering a pin shows its name.
+const LABEL_ZOOM = 12;
+function updateLabels() {
+  const close = map.getZoom() >= LABEL_ZOOM;
+  markers.forEach((m) => {
+    m.unbindTooltip();
+    const left = m._label.dir === "left";
+    m.bindTooltip(m._label.content, { permanent: close, direction: m._label.dir, offset: [left ? -8 : 8, 0], className: m._label.className });
+  });
+  areaLabels.forEach((t) => {
+    if (close) { t.remove(); return; }
+    if (!map.hasLayer(t)) {
+      t.addTo(map);
+      t.getElement().addEventListener("click", () => map.flyToBounds(t._bounds.pad(0.3), { maxZoom: 15, duration: 0.6 }));
+    }
+  });
+  if (!close) declutter();
+}
+
+// Hide area labels that would overlap a bigger one; they reappear as you zoom in.
+function declutter() {
+  const kept = [];
+  [...areaLabels].sort((a, b) => b._count - a._count).forEach((t) => {
+    const el = t.getElement();
+    if (!el) return;
+    el.style.visibility = "";
+    const r = el.getBoundingClientRect();
+    const hit = kept.some((k) => r.left < k.right && r.right > k.left && r.top < k.bottom && r.bottom > k.top);
+    if (hit) el.style.visibility = "hidden"; else kept.push(r);
+  });
+}
+
+function highlight(id) {
+  document.querySelectorAll(".place").forEach((b) => b.classList.toggle("active", Number(b.dataset.id) === id));
+  const el = $(`.place[data-id="${id}"]`);
+  if (el) el.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
+/* ---------- events ---------- */
+
+async function loadEvents() {
+  const events = await api("/api/events");
+  $("#subscribe").href = `webcal://${location.host}/calendar.ics`;
+  if (!events.length) {
+    $("#event-list").innerHTML = `<div class="empty"><strong>No events yet.</strong>
+      Share a reel announcing a concert, movie release or festival and it lands here with a calendar reminder.</div>`;
+    return;
+  }
+  let lastMonth = "";
+  $("#event-list").innerHTML = events.map((e) => {
+    const d = e.event_date ? new Date(`${e.event_date}T00:00:00`) : null;
+    const month = d ? d.toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "Date not announced";
+    const heading = month !== lastMonth ? `<h2 class="month">${esc(month)}</h2>` : "";
+    lastMonth = month;
+    return `${heading}<article class="event">
+      <time ${e.event_date ? `datetime="${esc(e.event_date)}"` : ""}>
+        <b>${d ? d.getDate() : "?"}</b><span>${d ? d.toLocaleDateString(undefined, { weekday: "short" }) : ""}</span>
+      </time>
+      <div>
+        <h3>${esc(e.title)}</h3>
+        ${e.venue || e.event_time ? `<p>${esc([e.event_time, e.venue].filter(Boolean).join(", "))}</p>` : ""}
+        ${e.ticket_sale_date ? `<p>Tickets on sale ${esc(new Date(`${e.ticket_sale_date}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long" }))}</p>` : ""}
+        <p>${sourceLink(e)}</p>
+      </div>
+    </article>`;
+  }).join("");
+}
+
+/* ---------- recipes + shopping list ---------- */
+
+const shopping = JSON.parse(localStorage.getItem("slopsort.shopping") || "[]");
+function saveShopping() { localStorage.setItem("slopsort.shopping", JSON.stringify(shopping)); drawShopping(); }
+function drawShopping() {
+  $("#shopping").hidden = !shopping.length;
+  $("#shopping-list").innerHTML = shopping.map((s, i) => `
+    <li><label class="check ${s.done ? "done" : ""}"><input type="checkbox" data-i="${i}" ${s.done ? "checked" : ""}>
+      <span>${esc(s.text)} <small class="source">for ${esc(s.recipe)}</small></span></label></li>`).join("");
+  document.querySelectorAll("#shopping-list input").forEach((cb) => cb.addEventListener("change", () => {
+    shopping[cb.dataset.i].done = cb.checked; saveShopping();
+  }));
+}
+$("#clear-shopping").addEventListener("click", () => { shopping.length = 0; saveShopping(); toast("Shopping list cleared"); });
+
+async function loadRecipes() {
+  const recipes = await api("/api/recipes");
+  if (!recipes.length) {
+    $("#recipe-list").innerHTML = `<div class="empty"><strong>No recipes yet.</strong>Share a cooking reel to the bot and it becomes a recipe here.</div>`;
+    return drawShopping();
+  }
+  $("#recipe-list").innerHTML = recipes.map((r) => `
+    <details class="recipe">
+      <summary>
+        <img src="/thumb/${esc(r.shortcode)}.jpg" alt="" loading="lazy">
+        <div><h3>${esc(r.title || "Untitled recipe")}</h3>
+          <span class="meta">${r.ingredients.length} ingredients${r.time_minutes ? `, ${esc(r.time_minutes)} min` : ""}</span></div>
+        <span class="chev" aria-hidden="true">›</span>
+      </summary>
+      <div class="body">
+        <div><h3>Ingredients</h3><ul>${r.ingredients.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>
+          <button type="button" class="button add" data-id="${r.id}">Add to shopping list</button></div>
+        <div><h3>Steps</h3>${r.steps.length ? `<ol>${r.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>` : `<p class="source">The reel did not spell out the steps.</p>`}
+          <p>${sourceLink(r)}</p></div>
+      </div>
+    </details>`).join("");
+  document.querySelectorAll(".recipe .add").forEach((b) => b.addEventListener("click", () => {
+    const r = recipes.find((x) => x.id === Number(b.dataset.id));
+    const have = new Set(shopping.map((s) => s.text.toLowerCase()));
+    const added = r.ingredients.filter((i) => !have.has(i.toLowerCase()));
+    added.forEach((text) => shopping.push({ text, recipe: r.title || "recipe", done: false }));
+    saveShopping();
+    toast(added.length ? `Added ${added.length} to shopping list` : "Already on your shopping list");
+  }));
+  drawShopping();
+}
+
+/* ---------- watchlist ---------- */
+
+async function loadWatch() {
+  const items = await api("/api/watchlist");
+  if (!items.length) {
+    $("#watch-list").innerHTML = `<li class="empty"><strong>Nothing to watch yet.</strong>Share a movie or show recommendation reel and it is added here.</li>`;
+    return;
+  }
+  $("#watch-list").innerHTML = items.map((w) => `
+    <li><label class="check ${w.watched ? "done" : ""}">
+      <input type="checkbox" data-id="${w.id}" ${w.watched ? "checked" : ""}>
+      <span><strong>${esc(w.title)}</strong>${w.year ? ` (${esc(w.year)})` : ""}${w.kind ? `, ${esc(w.kind)}` : ""}
+        ${w.recommended_by ? `<span class="source">Recommended by ${esc(w.recommended_by)}</span>` : ""}
+        ${sourceLink(w)}</span>
+    </label></li>`).join("");
+  document.querySelectorAll("#watch-list input").forEach((cb) => cb.addEventListener("change", async () => {
+    try {
+      await api(`/api/watchlist/${cb.dataset.id}`, { method: "POST", body: JSON.stringify({ watched: cb.checked }) });
+      cb.closest(".check").classList.toggle("done", cb.checked);
+      toast(cb.checked ? "Marked as watched" : "Moved back to the watchlist");
+      loadSummary();
+    } catch (e) { cb.checked = !cb.checked; toast(`Could not save: ${e.message}`); }
+  }));
+}
+
+/* ---------- inbox ---------- */
+
+async function loadInbox() {
+  const reels = await api("/api/reels");
+  if (!reels.length) {
+    $("#reel-list").innerHTML = `<li class="empty"><strong>No reels yet.</strong>Share a reel to the slopsort bot on Telegram to get started.</li>`;
+    return;
+  }
+  const rank = (r) => (r.job_status === "failed" ? 0 : r.status === "unsorted" ? 1 : 2);
+  reels.sort((a, b) => rank(a) - rank(b));
+  $("#reel-list").innerHTML = reels.map((r) => {
+    let tag;
+    if (r.job_status === "failed") tag = `<span class="tag failed">Could not process</span>`;
+    else if (r.job_status !== "done") tag = `<span class="tag waiting">Being sorted</span>`;
+    else if (r.status === "unsorted") tag = `<span class="tag unsorted">Not sorted</span>`;
+    else tag = `<span class="tag">${esc(TYPES[r.type] || r.type)}</span>`;
+    const options = Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${k === r.type && r.status === "sorted" ? "selected" : ""}>${v}</option>`).join("");
+    return `<li class="reel">
+      <img src="/thumb/${esc(r.shortcode)}.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
+      <div>
+        <p>${tag}</p>
+        <p>${esc(r.summary || (r.job_status === "failed" ? r.error : "") || r.shortcode)}</p>
+        <div class="row">
+          ${r.job_status === "done" ? `<label class="source" for="t-${r.reel_id}">File as</label>
+            <select id="t-${r.reel_id}" data-id="${r.reel_id}">${r.status === "unsorted" ? `<option value="" selected disabled>Choose a type</option>` : ""}${options}</select>` : ""}
+          ${r.job_status === "failed" ? `<button type="button" class="button retry" data-id="${r.reel_id}">Try again</button>` : ""}
+          ${sourceLink(r)}
+        </div>
+      </div>
+    </li>`;
+  }).join("");
+  document.querySelectorAll("#reel-list select").forEach((s) => s.addEventListener("change", async () => {
+    try {
+      await api(`/api/reels/${s.dataset.id}/type`, { method: "POST", body: JSON.stringify({ type: s.value }) });
+      toast(`Filed as ${TYPES[s.value]}`);
+      Object.keys(loaded).forEach((k) => { if (k !== "inbox") loaded[k] = false; });
+      loadSummary();
+    } catch (e) { toast(`Could not change type: ${e.message}`); }
+  }));
+  document.querySelectorAll("#reel-list .retry").forEach((b) => b.addEventListener("click", async () => {
+    await api(`/api/reels/${b.dataset.id}/retry`, { method: "POST" });
+    toast("Queued again");
+    loaded.inbox = false; show("inbox"); loadSummary();
+  }));
+}
+
+/* ---------- start ---------- */
+
+loadSummary().catch(() => {});
+setInterval(() => loadSummary().catch(() => {}), 30000);
+show(location.hash.slice(1) || "map");
