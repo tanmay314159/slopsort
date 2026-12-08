@@ -281,6 +281,26 @@ a.source:hover { color: var(--ink); }
 }
 .note > p:last-child { margin: 18px 0 0; }
 
+/* watchlist: what it is, what kind, whether you've seen it */
+.watch-item { display: grid; grid-template-columns: 72px 1fr auto; gap: 20px; align-items: start; padding: 14px 20px 18px 14px; }
+.watch-item img { width: 72px; height: 96px; object-fit: cover; border-radius: var(--radius-s); border: 1px solid var(--ink); background: var(--paper); }
+.watch-item .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 10px; }
+.watch-item .tag.media { height: 26px; background: var(--coral); text-transform: capitalize; }
+.watch-item .genre { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--paper); font-size: 0.8125rem; }
+.watch-item h2 { font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
+.watch-item .year { font-weight: 400; color: var(--ink-soft); }
+.watch-item .desc { margin: 8px 0 0; max-width: 60ch; }
+.watch-item .source { margin: 10px 0 0; }
+.seen {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px 0 10px; margin-top: 2px;
+  border: 1px solid var(--ink); border-radius: 999px; font-size: 0.9375rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.seen input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
+.seen:has(input:checked) { background: var(--ink); color: var(--white); }
+.seen:has(input:checked) input { accent-color: var(--white); }
+.watch-item.watched { background: var(--paper); }
+.watch-item.watched h2, .watch-item.watched .desc { opacity: 0.55; }
+
 /* inbox: each reel with the road it took */
 .reels { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 .reel { display: grid; grid-template-columns: 64px 1fr; gap: 20px; padding: 14px 20px 16px 14px; }
@@ -337,6 +357,9 @@ a.source:hover { color: var(--ink); }
   .recipe .body { grid-template-columns: 1fr; padding-left: 20px; }
   .reel { grid-template-columns: 52px 1fr; gap: 14px; }
   .reel img { width: 52px; height: 70px; }
+  .watch-item { grid-template-columns: 52px 1fr; gap: 14px; }
+  .watch-item img { width: 52px; height: 70px; }
+  .watch-item .seen { grid-column: 2; justify-self: start; }
   .path { gap: 4px; }
   .path li, .tag { height: 24px; padding: 0 9px; font-size: 0.8125rem; }
   .path li.sep { padding: 0; font-size: 1rem; }

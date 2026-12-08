@@ -67,8 +67,20 @@ SCHEMA = {
                 "event_time": {"type": ["string", "null"]},
                 "venue": {"type": ["string", "null"]},
                 "ticket_sale_date": {"type": ["string", "null"]},
-                "year": {"type": ["integer", "null"]},
-                "kind": {"type": ["string", "null"]},
+                "titles": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": {"type": "string"},
+                            "year": {"type": ["integer", "null"]},
+                            "kind": {"type": ["string", "null"]},
+                            "genres": {"type": "array", "items": {"type": "string"}},
+                            "description": {"type": ["string", "null"]},
+                        },
+                        "required": ["title"],
+                    },
+                },
                 "recommended_by": {"type": ["string", "null"]},
                 "topic": {"type": ["string", "null"]},
                 "points": {"type": "array", "items": {"type": "string"}},
@@ -99,7 +111,12 @@ Types:
   (each place: name as it would appear on a map, city, region, country, category, price if mentioned, note)
 - event: a concert, movie release, show or festival with a date. fields: title, event_date (YYYY-MM-DD),
   event_time (HH:MM, 24h) if said, venue (include the city), ticket_sale_date (YYYY-MM-DD) if said
-- watch: a movie or show recommendation. fields: title, year, kind (movie/series/documentary), recommended_by
+- watch: one or more movie, show or anime recommendations. fields: titles (every title recommended, in
+  the order given; a "top 5" reel has five), recommended_by. Each title: title (its official title; the
+  English one if it is well known), year (first release year; null if you are not sure), kind (one of:
+  movie, series, anime, anime movie, documentary, docuseries, stand-up), genres (one to three, lower case,
+  e.g. "thriller", "sports", "romantic comedy"), description (one or two spoiler-free sentences on what it
+  is about; you may use what you know about a well-known title)
 - recipe: a dish being cooked. fields: title, ingredients (with quantities if said), steps, time_minutes
 - info: information worth keeping that is none of the above: tips, facts, how-tos, tools and apps,
   websites, money, health, study or career advice, news, lists. fields: title (short and descriptive),
@@ -132,7 +149,7 @@ REQUIRED = {
     "event": ["title", "event_date"],
     "places": ["places"],
     "itinerary": ["places"],
-    "watch": ["title"],
+    "watch": ["titles"],
     "info": ["title", "points"],
     "meme": [],
 }

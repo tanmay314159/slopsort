@@ -301,6 +301,8 @@ async function loadRecipes() {
 
 /* ---------- watchlist ---------- */
 
+const sameAccount = (a, b) => (a || "").replace(/^@/, "").toLowerCase() === (b || "").replace(/^@/, "").toLowerCase();
+
 async function loadWatch() {
   const items = await api("/api/watchlist");
   if (!items.length) {
@@ -308,16 +310,20 @@ async function loadWatch() {
     return;
   }
   $("#watch-list").innerHTML = items.map((w) => `
-    <li><label class="check ${w.watched ? "done" : ""}">
-      <input type="checkbox" data-id="${w.id}" ${w.watched ? "checked" : ""}>
-      <span><strong>${esc(w.title)}</strong>${w.year ? ` (${esc(w.year)})` : ""}${w.kind ? `, ${esc(w.kind)}` : ""}
-        ${w.recommended_by ? `<span class="source">Recommended by ${esc(w.recommended_by)}</span>` : ""}
-        ${sourceLink(w)}</span>
-    </label></li>`).join("");
+    <li class="watch-item ${w.watched ? "watched" : ""}">
+      <img src="/thumb/${esc(w.shortcode)}.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
+      <div>
+        <p class="tags">${w.kind ? `<span class="tag media">${esc(w.kind)}</span>` : ""}${w.genres.map((g) => `<span class="genre">${esc(g)}</span>`).join("")}</p>
+        <h2>${esc(w.title)}${w.year ? ` <span class="year">${esc(w.year)}</span>` : ""}</h2>
+        ${w.description ? `<p class="desc">${esc(w.description)}</p>` : ""}
+        <p class="source">${w.from_list > 1 ? `One of ${w.from_list} picks. ` : ""}${w.recommended_by && !sameAccount(w.recommended_by, w.owner) ? `Recommended by ${esc(w.recommended_by)}. ` : ""}${sourceLink(w)}</p>
+      </div>
+      <label class="seen"><input type="checkbox" data-id="${w.id}" ${w.watched ? "checked" : ""}> Watched</label>
+    </li>`).join("");
   document.querySelectorAll("#watch-list input").forEach((cb) => cb.addEventListener("change", async () => {
     try {
       await api(`/api/watchlist/${cb.dataset.id}`, { method: "POST", body: JSON.stringify({ watched: cb.checked }) });
-      cb.closest(".check").classList.toggle("done", cb.checked);
+      cb.closest(".watch-item").classList.toggle("watched", cb.checked);
       toast(cb.checked ? "Marked as watched" : "Moved back to the watchlist");
       loadSummary();
     } catch (e) { cb.checked = !cb.checked; toast(`Could not save: ${e.message}`); }

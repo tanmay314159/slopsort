@@ -154,8 +154,21 @@ def card(row, conn=None):
         if f.get("ticket_sale_date"):
             lines.append(f"🎟️ Tickets: {esc(f['ticket_sale_date'])}")
     elif kind == "watch":
-        lines.append(f"<b>{esc(f.get('title'))}</b>" + (f" ({f['year']})" if f.get("year") else "")
-                     + (f" · {esc(f['kind'])}" if f.get("kind") else ""))
+        from handlers import watch_titles
+        titles = watch_titles(f)
+        heading = lambda t: (f"<b>{esc(t['title'])}</b>" + (f" ({t['year']})" if t.get("year") else "")
+                             + (f" · {esc(t['kind'])}" if t.get("kind") else ""))
+        if len(titles) == 1:
+            t = titles[0]
+            lines.append(heading(t))
+            if t.get("genres"):
+                lines.append(esc(", ".join(t["genres"])))
+            if t.get("description"):
+                lines.append(esc(t["description"]))
+        else:
+            lines.append(f"{len(titles)} titles added:")
+            lines.extend(f"{i}. {heading(t)}" + (f" · {esc(', '.join(t['genres']))}" if t.get("genres") else "")
+                         for i, t in enumerate(titles, 1))
         if f.get("recommended_by"):
             lines.append(f"Recommended by {esc(f['recommended_by'])}")
     elif kind == "info":
@@ -166,7 +179,7 @@ def card(row, conn=None):
         names = [r["name"] for r in f.get("resources") or [] if r.get("name")]
         if names:
             lines.append("🔗 " + esc(", ".join(names)))
-    if row["summary"] and kind not in ("recipe", "info"):
+    if row["summary"] and kind not in ("recipe", "info", "watch"):
         lines.append(f"<i>{esc(row['summary'])}</i>")
     return "\n".join(l for l in lines if l)
 

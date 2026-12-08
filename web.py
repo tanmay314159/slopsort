@@ -77,9 +77,14 @@ def recipes():
 
 @app.get("/api/watchlist")
 def watchlist():
-    return rows(
-        """SELECT w.*, r.shortcode, r.url, r.owner FROM watchlist w JOIN reels r ON r.id = w.reel_id
-           ORDER BY w.watched, w.id DESC""")
+    out = rows(
+        """SELECT w.*, r.shortcode, r.url, r.owner,
+                  (SELECT COUNT(*) FROM watchlist x WHERE x.reel_id = w.reel_id) AS from_list
+           FROM watchlist w JOIN reels r ON r.id = w.reel_id
+           ORDER BY w.watched, w.reel_id DESC, w.position""")
+    for w in out:
+        w["genres"] = json.loads(w["genres"] or "[]")
+    return out
 
 
 @app.get("/api/notes")

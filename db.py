@@ -95,13 +95,16 @@ CREATE TABLE IF NOT EXISTS recipes (
     time_minutes INTEGER
 );
 
-CREATE TABLE IF NOT EXISTS watchlist (
+CREATE TABLE IF NOT EXISTS watchlist (       -- one row per title; a "top 5" reel has five
     id             INTEGER PRIMARY KEY,
-    reel_id        INTEGER NOT NULL UNIQUE REFERENCES reels(id),
+    reel_id        INTEGER NOT NULL REFERENCES reels(id),
+    position       INTEGER NOT NULL DEFAULT 0,
     title          TEXT NOT NULL,
     year           INTEGER,
     kind           TEXT,
     recommended_by TEXT,
+    description    TEXT,
+    genres         TEXT,             -- JSON list
     watched        INTEGER NOT NULL DEFAULT 0
 );
 
@@ -149,6 +152,7 @@ def connect(path=DB_PATH):
 MIGRATIONS = {
     "reels": {"chat_id": "INTEGER", "message_id": "INTEGER"},
     "jobs": {"notified_at": "TEXT"},
+    "watchlist": {"description": "TEXT", "genres": "TEXT"},
 }
 
 
@@ -159,6 +163,22 @@ def migrate(conn):
             if col not in have:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
     conn.commit()
+    unique_watchlist(conn)
+    conn.execute("CREATE INDEX IF NOT EXISTS watchlist_reel ON watchlist (reel_id)")
+    conn.commit()
+
+
+def unique_watchlist(conn):
+    """Older databases allowed one watchlist title per reel (reel_id UNIQUE): rebuild the table without it."""
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'watchlist'").fetchone()["sql"]
+    if "UNIQUE" not in sql:
+        return
+    cols = "id, reel_id, title, year, kind, recommended_by, description, genres, watched"
+    with conn:
+        conn.execute("ALTER TABLE watchlist RENAME TO watchlist_old")
+        conn.executescript(SCHEMA)
+        conn.execute(f"INSERT INTO watchlist ({cols}) SELECT {cols} FROM watchlist_old")
+        conn.execute("DROP TABLE watchlist_old")
 
 
 def enqueue(conn, url, shortcode, source="cli", chat_id=None, message_id=None):

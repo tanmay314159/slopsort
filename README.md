@@ -70,7 +70,7 @@ The web UI has six tabs:
 - **Map:** every saved place. Filled pins are exact spots; hollow dashed pins were found only to city level.
 - **Events:** upcoming events, with a calendar subscription link.
 - **Recipes:** ingredients and steps, and a shopping list.
-- **Watchlist:** recommendations, with a watched checkbox.
+- **Watchlist:** recommendations with what kind they are (movie, series, anime…), genres and a short description, plus a watched toggle.
 - **Notes:** information from reels, written out point by point, with search and topic filters.
 - **Inbox:** every reel with the steps it took to get sorted. Failed and unsorted reels come first; change the type or try again from here.
 

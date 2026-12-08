@@ -246,16 +246,30 @@ def handle_recipe(conn, reel_id, fields):
     return {"ingredients": len(fields.get("ingredients") or [])}
 
 
+def watch_titles(fields):
+    """Every title a watch reel recommends. Older items stored a single title at the top level."""
+    titles = fields.get("titles")
+    if not titles and fields.get("title"):
+        titles = [{k: fields.get(k) for k in ("title", "year", "kind", "genres", "description")}]
+    return [t for t in titles or [] if (t.get("title") or "").strip()]
+
+
 def handle_watch(conn, reel_id, fields):
+    titles = watch_titles(fields)
     with conn:
-        conn.execute(
-            """INSERT INTO watchlist (reel_id, title, year, kind, recommended_by) VALUES (?, ?, ?, ?, ?)
-               ON CONFLICT (reel_id) DO UPDATE SET title = excluded.title, year = excluded.year,
-                 kind = excluded.kind, recommended_by = excluded.recommended_by""",
-            (reel_id, fields.get("title") or "Untitled", fields.get("year"), fields.get("kind"),
-             fields.get("recommended_by")),
-        )
-    return {}
+        # re-running keeps the watched ticks of titles that are still there
+        watched = {r["title"].lower(): r["watched"] for r in
+                   conn.execute("SELECT title, watched FROM watchlist WHERE reel_id = ?", (reel_id,))}
+        conn.execute("DELETE FROM watchlist WHERE reel_id = ?", (reel_id,))
+        for i, t in enumerate(titles):
+            conn.execute(
+                """INSERT INTO watchlist (reel_id, position, title, year, kind, recommended_by, description, genres, watched)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (reel_id, i, t["title"].strip(), t.get("year"), t.get("kind"), fields.get("recommended_by"),
+                 t.get("description"), json.dumps([g for g in t.get("genres") or [] if g], ensure_ascii=False),
+                 watched.get(t["title"].strip().lower(), 0)),
+            )
+    return {"titles": len(titles)}
 
 
 def handle_info(conn, reel_id, fields):

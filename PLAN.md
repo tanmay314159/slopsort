@@ -118,6 +118,8 @@ Keys live in `.env` (git-ignored), loaded by `config.py`.
 - Events: dated list, `webcal://` subscription to `/calendar.ics`.
 - Recipes: expandable rows, shopping list kept in the browser (localStorage).
 - Inbox: failed and unsorted reels first; change type or retry from there.
+- Watchlist: one row per title, so a "top 5" reel adds five; each has kind (movie, series, anime…),
+  genres and a short description. Re-running a reel keeps the watched ticks of titles still in it.
 - Notes: `info` reels (tips, tools, facts) as title, topic, points and named resources; search and topic filters.
 
 ### Manual type change
