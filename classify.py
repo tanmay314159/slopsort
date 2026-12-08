@@ -215,13 +215,13 @@ def call_ollama(bundle):
     return json.loads(resp.json()["message"]["content"]), f"ollama:{OLLAMA_MODEL}"
 
 
-def groq_json(model, messages):
+def groq_json(model, messages, schema=SCHEMA, max_tokens=1500, temperature=0):
     """Chat call that must return JSON: schema mode first, plain JSON mode if the model rejects it."""
     key = os.getenv("GROQ_API_KEY")
     if not key:
         raise RuntimeError("GROQ_API_KEY not set")
     formats = [
-        {"type": "json_schema", "json_schema": {"name": "reel", "schema": SCHEMA}},
+        {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema}},
         {"type": "json_object"},
     ]
     for fmt in formats:
@@ -230,8 +230,8 @@ def groq_json(model, messages):
                 GROQ_URL,
                 name="Groq",
                 headers={"Authorization": f"Bearer {key}"},
-                json={"model": model, "messages": messages, "response_format": fmt, "temperature": 0,
-                      "max_completion_tokens": 1500},
+                json={"model": model, "messages": messages, "response_format": fmt, "temperature": temperature,
+                      "max_completion_tokens": max_tokens},
                 timeout=180,
             )
         except RuntimeError as e:

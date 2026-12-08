@@ -302,6 +302,49 @@ a.source:hover { color: var(--ink); }
 .watch-item.watched { background: var(--paper); }
 .watch-item.watched h2, .watch-item.watched .desc { opacity: 0.55; }
 
+/* ask: a conversation about your saves */
+.chat { list-style: none; padding: 0; margin: 0 0 24px; display: grid; gap: 14px; }
+.chat:empty { display: none; }
+.msg { max-width: 100%; }
+.msg p { margin: 0; }
+.msg p + p, .msg p + ul, .msg ul + p { margin-top: 8px; }
+.msg.you {
+  justify-self: end; max-width: 80%; padding: 12px 18px; font-size: 1.0625rem;
+  background: var(--ink); color: var(--white); border-radius: 22px 22px 6px 22px;
+}
+.msg.bot {
+  justify-self: start; padding: 18px 22px; font-size: 1.0625rem;
+  background: var(--white); border: 1px solid var(--ink); border-radius: 22px 22px 22px 6px;
+}
+.msg.bot > ul:not(.found) { margin: 8px 0 0; padding-left: 20px; }
+.msg.bot > ul:not(.found) li { margin: 4px 0; }
+.msg.pending { border-style: dashed; color: var(--ink-soft); animation: thinking 1.2s ease-in-out infinite alternate; }
+@keyframes thinking { from { opacity: 1; } to { opacity: 0.5; } }
+.msg.failed { border-color: var(--danger); }
+.found { list-style: none; margin: 16px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.found li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 0 0; font-size: 0.9375rem; }
+.found .tag { height: 24px; padding: 0 9px; font-size: 0.8125rem; }
+.found a:not(.source) { font-weight: 600; }
+.found small { color: var(--ink-soft); }
+.found .source { margin-left: auto; }
+.suggestions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.suggestions[hidden] { display: none; }
+.suggestion {
+  height: 40px; padding: 0 16px; border: 1px solid var(--ink); border-radius: 999px; background: var(--white);
+  font: inherit; font-size: 0.9375rem; color: var(--ink); cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+.suggestion:hover { background: var(--pink); transform: translate(-2px, -2px); box-shadow: 3px 3px 0 var(--ink); }
+.ask-form label { display: block; margin-bottom: 8px; font-size: 0.9375rem; }
+.ask-row { display: flex; gap: 8px; }
+.ask-row input {
+  flex: 1; min-width: 0; font: inherit; height: 52px; padding: 0 20px;
+  border: 1px solid var(--ink); border-radius: 999px; background: var(--white);
+}
+.ask-row .button { height: 52px; }
+.ask-row .button:disabled { opacity: 0.5; cursor: wait; transform: none; box-shadow: none; }
+#clear-chat { margin-top: 14px; }
+
 /* inbox: each reel with the road it took */
 .reels { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 .reel { display: grid; grid-template-columns: 64px 1fr; gap: 20px; padding: 14px 20px 16px 14px; }
@@ -383,5 +426,6 @@ a.source:hover { color: var(--ink); }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
+  .msg.pending { animation: none; }
   .button:hover, .recipe[open] { transform: none; }
 }

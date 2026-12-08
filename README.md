@@ -11,6 +11,9 @@ Send an Instagram reel to a Telegram bot and get back something you can use:
 | tips, tools, facts or a how-to | a note with the points written out and the tools it names |
 | meme | a WhatsApp sticker |
 
+You can also ask about what you've saved: "suggest a sports anime", "a recipe with chicken and tomatoes",
+"koi accha cafe batao Gangtok mein".
+
 It's a personal tool that runs on your own machine and uses only free services. Most reels it handles are in Hindi, English or Hinglish.
 
 ![Map of saved places, labelled by region](docs/screenshots/map.png)
@@ -65,7 +68,11 @@ python slopsort.py web        # web UI at http://localhost:8321
 
 Share a reel link with the bot. It replies with its place in the queue, then a summary card once the reel is sorted. If the type is wrong, tap the buttons under the card to change it.
 
-The web UI has six tabs:
+Send the bot anything that isn't a link and it's treated as a question about your saves. It answers from your recipes, places, watchlist, notes and events, and links the reels it used. Follow-up questions work; `/new` starts over.
+
+The web UI has seven tabs:
+
+- **Ask:** the same question box as the bot, with example questions to start from.
 
 - **Map:** every saved place. Filled pins are exact spots; hollow dashed pins were found only to city level.
 - **Events:** upcoming events, with a calendar subscription link.
@@ -93,6 +100,7 @@ python slopsort.py retry [job_id]          requeue failed jobs
 python slopsort.py work [--once]           run the worker without the bot
 python slopsort.py handle [shortcode]      rerun geocoding, calendar and sticker steps
 python slopsort.py resort [shortcode ...]  sort again (default: reels filed as other or unsorted)
+python slopsort.py ask "question"          ask about your saved reels
 ```
 
 ## Where things go
@@ -129,5 +137,6 @@ When Groq's free-tier rate limit is hit, the job waits and goes back in the queu
 - Small cafés are often missing from OpenStreetMap, so they're pinned near the city centre.
 - Speech-to-text is unreliable for South Indian languages. Those reels lean on captions, on-screen text and frames.
 - The map needs an internet connection for its tiles.
+- The first question downloads the search model (about 220 MB, once).
 
 See [PLAN.md](PLAN.md) for design notes and findings.

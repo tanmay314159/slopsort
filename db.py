@@ -117,6 +117,12 @@ CREATE TABLE IF NOT EXISTS notes (
     resources  TEXT                  -- JSON list of {name, url, note}
 );
 
+CREATE TABLE IF NOT EXISTS embeddings (    -- search index for ask.py; rebuilt as items change
+    doc_id     TEXT PRIMARY KEY,         -- e.g. recipe:3
+    hash       TEXT NOT NULL,            -- of the text that was embedded
+    vector     BLOB NOT NULL             -- float32
+);
+
 CREATE TABLE IF NOT EXISTS stickers (
     id       INTEGER PRIMARY KEY,
     reel_id  INTEGER NOT NULL UNIQUE REFERENCES reels(id),

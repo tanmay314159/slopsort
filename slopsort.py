@@ -9,6 +9,7 @@
   python slopsort.py bot                      run the Telegram bot together with the worker
   python slopsort.py handle [shortcode]       (re)run type handlers: geocode, calendar, sticker (default: all)
   python slopsort.py resort [shortcode ...]   sort reels again (default: every reel filed as other or unsorted)
+  python slopsort.py ask "question"           ask about your saved reels ("a sports anime", "a chicken recipe")
   python slopsort.py web [--host 0.0.0.0]     local web UI on port 8321 (map, events, recipes, watchlist, inbox)
 """
 import json
@@ -105,6 +106,14 @@ def cmd_resort(conn, args):
         print("nothing to sort again")
 
 
+def cmd_ask(conn, args):
+    import ask
+    result = ask.ask(conn, " ".join(args))
+    print(result["answer"])
+    for item in result["items"]:
+        print(f"  {item['kind']:<7} {item['title']}  {item['url']}")
+
+
 def main():
     if len(sys.argv) < 2 or sys.argv[1] in {"-h", "--help", "help"}:
         sys.exit(__doc__)
@@ -134,7 +143,7 @@ def main():
         host = args[args.index("--host") + 1] if "--host" in args else "127.0.0.1"
         web.serve(host=host)
         return
-    commands = {"add": cmd_add, "list": cmd_list, "show": cmd_show, "retry": cmd_retry, "handle": cmd_handle, "resort": cmd_resort}
+    commands = {"add": cmd_add, "list": cmd_list, "show": cmd_show, "retry": cmd_retry, "handle": cmd_handle, "resort": cmd_resort, "ask": cmd_ask}
     if cmd not in commands:
         sys.exit(__doc__)
     conn = db.connect()

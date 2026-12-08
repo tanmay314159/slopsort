@@ -99,6 +99,26 @@ def notes():
     return out
 
 
+class Question(BaseModel):
+    question: str
+    history: list[dict] = []
+
+
+@app.post("/api/ask")
+def ask_question(body: Question):
+    import ask
+    import hosted
+    if not body.question.strip():
+        raise HTTPException(400, "Type a question first")
+    conn = db.connect()
+    try:
+        return ask.ask(conn, body.question.strip(), body.history)
+    except hosted.RateLimited:
+        raise HTTPException(429, "Groq's free tier is busy. Try again in a minute.")
+    finally:
+        conn.close()
+
+
 class Watched(BaseModel):
     watched: bool
 

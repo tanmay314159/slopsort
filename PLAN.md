@@ -128,6 +128,18 @@ Changing a type (bot buttons or web inbox) runs one text-only judge call with th
 (`classify.extract_as`), stores the new fields, removes the reel from its old type's table and runs the
 new handler. If that call fails (rate limit), the type still changes and the old fields stay.
 
+### Ask (RAG over your saves)
+
+- `ask.py`: every place, recipe (with steps), watchlist title, note and event becomes a short text document.
+- Embedded locally with fastembed `paraphrase-multilingual-MiniLM-L12-v2` (CPU, 384 dims), cached in the
+  `embeddings` table by text hash, so only new or changed items are embedded again.
+- Search: cosine similarity, plus a small boost for the list the question is about (recipe, anime, cafe...)
+  and for exact word matches (names, ingredients). Top 10 go to Groq `gpt-oss-120b`.
+- The model answers only from those items, says when nothing fits (offering partial matches of the same
+  kind), replies in the question's language and script, and returns which items it used.
+- Short follow-ups are searched together with the previous question. Bot keeps the last 6 turns per chat
+  in memory (`/new` clears); the web page sends its own history.
+
 ## Test set
 
 Start with `DKnAf9TS_Sq` (Gurudongmar Lake, Hinglish voiceover → travel/place) and `DUf2y1rkRni`

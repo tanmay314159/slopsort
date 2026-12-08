@@ -30,14 +30,14 @@ function sourceLink(r) {
 
 const loaded = {};
 function show(tab) {
-  if (!["map", "events", "recipes", "watch", "notes", "inbox"].includes(tab)) tab = "map";
+  if (!["ask", "map", "events", "recipes", "watch", "notes", "inbox"].includes(tab)) tab = "map";
   document.querySelectorAll(".tab").forEach((s) => { s.hidden = s.id !== `tab-${tab}`; });
   document.querySelectorAll(".holes a").forEach((a) => {
     if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
   $("#menu-current").textContent = $(`.holes a[data-tab="${tab}"]`).firstChild.textContent.trim();
   setMenu(false);
-  const loaders = { map: loadMap, events: loadEvents, recipes: loadRecipes, watch: loadWatch, notes: loadNotes, inbox: loadInbox };
+  const loaders = { ask: async () => {}, map: loadMap, events: loadEvents, recipes: loadRecipes, watch: loadWatch, notes: loadNotes, inbox: loadInbox };
   if (!loaded[tab]) { loaded[tab] = true; loaders[tab]().catch((e) => toast(`Could not load: ${e.message}`)); }
   if (tab === "map" && map) setTimeout(() => map.invalidateSize(), 0);
 }
@@ -457,6 +457,70 @@ async function loadInbox() {
     loaded.inbox = false; show("inbox"); loadSummary();
   }));
 }
+
+/* ---------- ask ---------- */
+
+const chatTurns = [];  // sent back with each question so follow-ups work
+const KINDS = { recipe: ["Recipe", "type-recipe"], place: ["Place", "type-places"], watch: ["Watch", "type-watch"],
+                note: ["Note", "type-info"], event: ["Event", "type-event"] };
+
+// "- " lines become a list, everything else a paragraph
+function answerHtml(text) {
+  const out = []; let list = [];
+  const flush = () => { if (list.length) out.push(`<ul>${list.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`); list = []; };
+  for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    if (/^[-•*]\s+/.test(line)) list.push(line.replace(/^[-•*]\s+/, ""));
+    else { flush(); out.push(`<p>${esc(line)}</p>`); }
+  }
+  flush();
+  return out.join("");
+}
+
+function addMessage(cls, html) {
+  const li = document.createElement("li");
+  li.className = `msg ${cls}`;
+  li.innerHTML = html;
+  $("#chat").append(li);
+  return li;
+}
+
+async function askQuestion(question) {
+  question = question.trim();
+  if (!question) return;
+  $("#suggestions").hidden = true;
+  $("#clear-chat").hidden = false;
+  addMessage("you", `<p>${esc(question)}</p>`);
+  const pending = addMessage("bot pending", "<p>Looking through your saves…</p>");
+  $("#question").value = "";
+  $("#ask-button").disabled = true;
+  try {
+    const r = await api("/api/ask", { method: "POST", body: JSON.stringify({ question, history: chatTurns }) });
+    pending.className = "msg bot";
+    pending.innerHTML = answerHtml(r.answer) + (r.items.length ? `<ul class="found">${r.items.map((i) => {
+      const [label, cls] = KINDS[i.kind] || [i.kind, ""];
+      return `<li><span class="tag ${cls}">${label}</span>
+        <a href="${esc(i.tab)}">${esc(i.title)}</a>${i.subtitle ? `<small>${esc(i.subtitle)}</small>` : ""}
+        <a class="source" href="${esc(i.url)}" target="_blank" rel="noopener">Reel</a></li>`;
+    }).join("")}</ul>` : "");
+    chatTurns.push({ role: "user", content: question }, { role: "assistant", content: r.answer });
+  } catch (e) {
+    pending.className = "msg bot failed";
+    pending.innerHTML = `<p>Couldn't answer that: ${esc(e.message)}</p>`;
+  } finally {
+    $("#ask-button").disabled = false;
+    $("#question").focus();
+    $("#ask-form").scrollIntoView({ block: "end", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }
+}
+$("#ask-form").addEventListener("submit", (e) => { e.preventDefault(); askQuestion($("#question").value); });
+document.querySelectorAll(".suggestion").forEach((b) => b.addEventListener("click", () => askQuestion(b.textContent)));
+$("#clear-chat").addEventListener("click", () => {
+  chatTurns.length = 0;
+  $("#chat").innerHTML = "";
+  $("#suggestions").hidden = false;
+  $("#clear-chat").hidden = true;
+  $("#question").focus();
+});
 
 /* ---------- start ---------- */
 

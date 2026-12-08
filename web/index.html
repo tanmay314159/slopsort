@@ -20,6 +20,7 @@
       <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 5l4.5 4.5L11.5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
     <nav class="holes" id="sections" aria-label="Sections">
+      <a href="#ask" data-tab="ask" class="t-ask">Ask</a>
       <a href="#map" data-tab="map" class="t-map">Map <b data-count="places"></b></a>
       <a href="#events" data-tab="events" class="t-events">Events <b data-count="events"></b></a>
       <a href="#recipes" data-tab="recipes" class="t-recipes">Recipes <b data-count="recipes"></b></a>
@@ -55,6 +56,26 @@
           <div><dt><i class="pin approx"></i></dt><dd>Near its city (exact spot not found)</dd></div>
         </dl>
       </div>
+    </section>
+
+    <section id="tab-ask" class="tab column" hidden>
+      <div class="head"><h1>Ask</h1></div>
+      <p class="hint">Ask about anything you've saved. Answers come only from your reels.</p>
+      <ol id="chat" class="chat" aria-live="polite"></ol>
+      <div id="suggestions" class="suggestions" role="group" aria-label="Example questions">
+        <button type="button" class="suggestion">A recipe with chicken and tomatoes</button>
+        <button type="button" class="suggestion">Suggest a sports anime</button>
+        <button type="button" class="suggestion">Where should I eat in Gangtok?</button>
+        <button type="button" class="suggestion">Which free AI tools did I save?</button>
+      </div>
+      <form id="ask-form" class="ask-form">
+        <label for="question">Your question</label>
+        <div class="ask-row">
+          <input id="question" type="text" autocomplete="off" maxlength="500">
+          <button type="submit" class="button" id="ask-button">Ask</button>
+        </div>
+        <button type="button" class="link" id="clear-chat" hidden>Start a new conversation</button>
+      </form>
     </section>
 
     <section id="tab-events" class="tab column" hidden>

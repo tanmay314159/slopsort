@@ -19,6 +19,7 @@ import requests
 
 import config  # noqa: F401  (loads .env)
 import db
+import hosted
 from fetch_reel import URL_PATTERN, get_shortcode
 
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
@@ -209,7 +210,13 @@ def handle_message(conn, msg):
 
     if text.startswith("/start") or text.startswith("/help"):
         send(chat_id, "Share a reel to me (or paste its link) and I'll sort it.\n"
-                      "/queue - what's waiting\n/recent - last sorted reels")
+                      "Or ask about what you've saved: <i>suggest a sports anime</i>, "
+                      "<i>a recipe with chicken and tomatoes</i>.\n"
+                      "/queue - what's waiting\n/recent - last sorted reels\n/new - start a fresh conversation")
+        return
+    if text.startswith("/new"):
+        chats.pop(chat_id, None)
+        send(chat_id, "Fresh start. Ask me anything about your saved reels.")
         return
     if text.startswith("/queue"):
         c = db.counts(conn)
@@ -228,7 +235,10 @@ def handle_message(conn, msg):
 
     links = [u for u in LINK.findall(text) if URL_PATTERN.search(u)]
     if not links:
-        send(chat_id, "Send me an Instagram reel or post link.", reply_to=msg["message_id"])
+        if text.strip() and not text.startswith("/"):
+            answer_question(conn, chat_id, text.strip(), msg["message_id"])
+        else:
+            send(chat_id, "Send me an Instagram reel link, or ask about what you've saved.", reply_to=msg["message_id"])
         return
     for url in links:
         shortcode = get_shortcode(url)
@@ -247,6 +257,35 @@ def handle_message(conn, msg):
                     conn.execute("UPDATE reels SET chat_id = ?, message_id = ? WHERE id = ?",
                                  (chat_id, msg["message_id"], row["id"]))
                     conn.execute("UPDATE jobs SET notified_at = NULL WHERE reel_id = ?", (row["id"],))
+
+
+chats = {}  # chat_id -> recent question/answer turns, so follow-ups work
+
+
+ICONS = {"recipe": "🍲", "place": "📍", "watch": "🎬", "note": "📝", "event": "🎫"}
+
+
+def answer_question(conn, chat_id, question, reply_to):
+    import ask
+    api("sendChatAction", chat_id=chat_id, action="typing")
+    history = chats.get(chat_id, [])
+    try:
+        result = ask.ask(conn, question, history)
+    except hosted.RateLimited:
+        send(chat_id, "Groq's free tier is busy. Ask again in a minute.", reply_to=reply_to)
+        return
+    except Exception as e:
+        log(f"ask failed: {e}")
+        send(chat_id, "I couldn't answer that just now. Try again in a moment.", reply_to=reply_to)
+        return
+    chats[chat_id] = (history + [{"role": "user", "content": question},
+                                 {"role": "assistant", "content": result["answer"]}])[-ask.HISTORY_TURNS:]
+    lines = [esc(result["answer"])]
+    if result["items"]:
+        lines.append("")
+        lines.extend(f"{ICONS.get(i['kind'], '•')} <a href=\"{esc(i['url'])}\">{esc(i['title'])}</a>"
+                     + (f" · {esc(i['subtitle'])}" if i.get("subtitle") else "") for i in result["items"])
+    send(chat_id, "\n".join(lines), reply_to=reply_to)
 
 
 def handle_callback(conn, cb):
